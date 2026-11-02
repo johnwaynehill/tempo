@@ -22,8 +22,8 @@ struct TodayView: View {
         )
             .tabRootChrome()
             .sheet(isPresented: $showNew) {
-                NewTodoSheet(status: .todayPinned)
-                    .presentationDetents([.height(220)])
+                NewTodoSheet(status: .inbox)
+                    .presentationDetents([.large])
             }
             .fullScreenCover(isPresented: $showPlan) {
                 PlanMyDayView()

@@ -4,6 +4,7 @@ import TempoKit
 
 @main
 struct TempoApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var session = Session()
 
     var body: some Scene {
@@ -52,6 +53,7 @@ private struct RootView: View {
                 model = created
                 registerIntentHost(created)
                 BackgroundRefresh.model = created
+                NotificationRouter.model = created
             } else {
                 model = nil
             }
@@ -68,8 +70,8 @@ private struct RootView: View {
             // registered alongside `tempo` in Info.plist).
             if GIDSignIn.sharedInstance.handle(url) { return }
             // The Add to Tempo widget's Home Screen and Lock Screen links, and its own
-            // `.widgetURL`. Google Calendar's callback shares the `tempo` scheme but is
-            // intercepted by `ASWebAuthenticationSession` before it ever reaches here.
+            // `.widgetURL`. (Google Calendar connect returns over https to its sign-in sheet,
+            // never here.)
             guard url.scheme == "tempo", url.host == "capture" else { return }
             model?.captureRequested = true
         }
@@ -112,8 +114,8 @@ private struct MainTabs: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            SwiftUI.Tab("Today", systemImage: "circle.circle", value: Tab.today) {
-                TabStack { TodayView() }
+            SwiftUI.Tab("Today", systemImage: "sun.max", value: Tab.today) {
+                TabStack(opensRequestedTodos: true) { TodayView() }
             }
             SwiftUI.Tab("Inbox", systemImage: "arrow.down", value: Tab.inbox) {
                 TabStack { InboxView() }
@@ -139,23 +141,44 @@ private struct MainTabs: View {
                 model.todayRequested = false
             }
         }
+        // The daily habit reminder opens Habits.
+        .onChange(of: model.habitsRequested, initial: true) { _, requested in
+            if requested {
+                selection = .habits
+                model.habitsRequested = false
+            }
+        }
         // Add to Tempo (widget link) switches to Inbox; InboxView itself focuses the field.
         .onChange(of: model.captureRequested) { _, requested in
             if requested { selection = .inbox }
+        }
+        // A tapped reminder or nudge opens its todo on Today's stack.
+        .onChange(of: model.openTodoRequested, initial: true) { _, id in
+            if id != nil { selection = .today }
         }
     }
 }
 
 /// A navigation stack that knows how to push a todo detail from any row.
 private struct TabStack<Content: View>: View {
+    /// Today's stack shows a todo when a notification about it is tapped.
+    var opensRequestedTodos = false
     @ViewBuilder var content: Content
 
+    @Environment(AppModel.self) private var model
+    @State private var path = NavigationPath()
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             content
                 .navigationDestination(for: UUID.self) { id in
                     TodoDetailView(id: id)
                 }
+        }
+        .onChange(of: model.openTodoRequested, initial: true) { _, id in
+            guard opensRequestedTodos, let id else { return }
+            model.openTodoRequested = nil
+            path = NavigationPath([id])
         }
     }
 }

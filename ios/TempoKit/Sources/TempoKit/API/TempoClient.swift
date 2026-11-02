@@ -74,6 +74,11 @@ public actor TempoClient {
         try await request("POST", "/api/mood", body: draft)
     }
 
+    /// `DELETE /api/mood/:id`. A habit the check-in completed stays completed.
+    public func deleteMood(id: UUID) async throws {
+        try await requestVoid("DELETE", "/api/mood/\(id.uuidString.lowercased())")
+    }
+
     /// `GET /api/mood?days=N` — entries from the last `days` days, newest first.
     public func moodHistory(days: Int = 7) async throws -> [MoodEntry] {
         try await request("GET", "/api/mood", query: [URLQueryItem(name: "days", value: String(days))])
@@ -216,16 +221,26 @@ public actor TempoClient {
     }
 
     /// The consent URL to open in an `ASWebAuthenticationSession`; the server ties the
-    /// eventual callback back to this user via a one-time state token. `?platform=ios`
-    /// tells the callback to redirect to the app's `tempo://` scheme instead of the web app.
+    /// eventual callback back to this user via a one-time state token. `?platform=ios&callback=https`
+    /// tells the callback to redirect to `/ios/google-calendar` on the web app's domain,
+    /// which the session catches, instead of to the web app's Settings page.
     public func googleCalendarConnectURL() async throws -> URL {
         struct Response: Decodable { var url: URL }
-        let r: Response = try await request("GET", "/api/google-calendar/connect", query: [URLQueryItem(name: "platform", value: "ios")])
+        let r: Response = try await request("GET", "/api/google-calendar/connect", query: [
+            URLQueryItem(name: "platform", value: "ios"),
+            URLQueryItem(name: "callback", value: "https"),
+        ])
         return r.url
     }
 
+    /// Disconnects every Google account and removes their events.
     public func disconnectGoogleCalendar() async throws {
         try await requestVoid("DELETE", "/api/google-calendar")
+    }
+
+    /// Disconnects one Google account and removes its events.
+    public func disconnectGoogleCalendar(accountId: String) async throws {
+        try await requestVoid("DELETE", "/api/google-calendar/\(accountId)")
     }
 
     public func syncGoogleCalendar() async throws {
@@ -236,6 +251,29 @@ public actor TempoClient {
 
     public func aiUsage() async throws -> AiUsageSummary {
         try await request("GET", "/api/ai-usage")
+    }
+
+    // MARK: Smart capture
+
+    /// Suggested fields for a new todo from its title. Needs the key's `ai` scope (403 otherwise)
+    /// and counts against the daily AI cap (429 once it's reached). Nil when nothing fits.
+    public func smartCapture(title: String) async throws -> SmartSuggestions? {
+        struct Body: Encodable { var title: String }
+        struct Response: Decodable { var suggestions: SmartSuggestions? }
+        let response: Response = try await request("POST", "/api/smart-capture", body: Body(title: title))
+        return response.suggestions.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    // MARK: Push
+
+    /// `PUT /api/push/devices`: this device's APNs token, for the signed-in account.
+    public func registerPushDevice(token: String, environment: String, bundleId: String) async throws {
+        struct Body: Encodable { var token: String; var environment: String; var bundleId: String }
+        let _: JSONValue = try await request("PUT", "/api/push/devices", body: Body(token: token, environment: environment, bundleId: bundleId))
+    }
+
+    public func unregisterPushDevice(token: String) async throws {
+        try await requestVoid("DELETE", "/api/push/devices/\(token)")
     }
 
     // MARK: Plumbing

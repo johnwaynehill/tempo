@@ -168,9 +168,17 @@ export const api = {
     latest: () =>
       apiFetch<Record<string, unknown> | null>('/api/mood/latest')
         .then(r => r ? fromApi(r, TIMESTAMP_DATES) : null),
+    delete: (id: string) => apiFetch<void>(`/api/mood/${id}`, { method: 'DELETE' }),
   },
   aiUsage: {
     get: () => apiFetch<AiUsageSummary>('/api/ai-usage'),
+  },
+  /** Claude's suggested fields for a new todo's title, snake_cased; null when it has none. */
+  smartCapture: {
+    suggest: (title: string, signal?: AbortSignal) =>
+      apiFetch<{ suggestions: Record<string, unknown> | null }>('/api/smart-capture', {
+        method: 'POST', body: JSON.stringify({ title }), signal,
+      }).then(r => r.suggestions ? mapKeys(r.suggestions, camelToSnake) : null),
   },
 
   preferences: {
@@ -255,17 +263,23 @@ export const api = {
     me: () => apiFetch<{ uid: string; email: string | null; displayName: string | null; photoURL: string | null }>('/api/auth/me'),
   },
   googleCalendar: {
+    /** Every connected Google account, oldest first. */
     status: () => apiFetch<{
       connected: boolean
-      email?: string | null
-      syncEnabled?: boolean
-      lastSyncedAt?: string | null
-      lastSyncError?: string | null
+      accounts: {
+        id: string
+        email: string | null
+        syncEnabled: boolean
+        lastSyncedAt: string | null
+        lastSyncError: string | null
+      }[]
     }>('/api/google-calendar/status'),
+    /** Consent URL; connecting while already connected adds another account. */
     connect: () => apiFetch<{ url: string }>('/api/google-calendar/connect'),
     sync: () => apiFetch<{ status: string; upserted: number; pruned: number }>('/api/google-calendar/sync', {
       method: 'POST',
     }),
-    disconnect: () => apiFetch<void>('/api/google-calendar', { method: 'DELETE' }),
+    /** Disconnects one Google account and removes its events. */
+    disconnect: (accountId: string) => apiFetch<void>(`/api/google-calendar/${accountId}`, { method: 'DELETE' }),
   },
 }

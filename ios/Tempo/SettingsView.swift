@@ -17,6 +17,8 @@ struct SettingsView: View {
     @State private var isLoading = true
     @State private var isConnecting = false
     @State private var isSyncing = false
+    /// The Google account being disconnected, while that's in flight.
+    @State private var disconnectingId: String?
     @State private var errorMessage: String?
     @State private var aiUsage: AiUsageSummary?
     @State private var notificationStatus: UNAuthorizationStatus?
@@ -215,8 +217,48 @@ struct SettingsView: View {
 
     // MARK: Reminders
 
-    @ViewBuilder
     private var remindersCard: some View {
+        VStack(alignment: .leading, spacing: Theme.grid * 2) {
+            notificationPermissionRow
+            habitReminderRow
+        }
+    }
+
+    /// One push a day at the chosen time, sent by the server only if habits are still open.
+    @ViewBuilder
+    private var habitReminderRow: some View {
+        Toggle(isOn: Binding(
+            get: { prefs.habitReminderEnabled },
+            set: { on in
+                // The time is read in the account's time zone, which otherwise only the morning
+                // plan sets; with that off, take the phone's so 8 PM means 8 PM here.
+                let device = TimeZone.current.identifier
+                let zone = on && !prefs.autoplanEnabled && prefs.autoplanTimezone != device ? device : nil
+                Task { await model.updatePreferences(UserPreferencesUpdate(autoplanTimezone: zone, habitReminderEnabled: on)) }
+            }
+        )) {
+            SettingTitle(
+                title: "Daily habit reminder",
+                detail: "Once a day, at a time you pick, if any of today's habits are still open."
+            )
+        }
+        .tint(Theme.primary)
+
+        if prefs.habitReminderEnabled {
+            HStack {
+                Text("Remind me at")
+                    .font(Theme.font(.subheadline))
+                    .foregroundStyle(Theme.onSurface)
+                Spacer(minLength: Theme.grid)
+                DatePicker("Remind me at", selection: clockBinding(\.habitReminderTime) { UserPreferencesUpdate(habitReminderTime: $0) },
+                           displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var notificationPermissionRow: some View {
         HStack(spacing: Theme.grid * 2) {
             SettingTitle(title: "Reminder notifications", detail: reminderDetail)
             Spacer(minLength: 0)
@@ -325,30 +367,27 @@ struct SettingsView: View {
             if isLoading {
                 HStack { Spacer(); ProgressView().tint(Theme.onSurfaceVariant); Spacer() }
             } else if let status, status.connected {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Connected")
-                        .font(Theme.font(.subheadline, weight: .medium))
-                        .foregroundStyle(Theme.onSurface)
-                    if let email = status.email {
-                        Text(email)
-                            .font(Theme.font(.footnote))
-                            .foregroundStyle(Theme.onSurfaceVariant)
-                    }
-                    if let error = status.lastSyncError {
-                        Text(error)
-                            .font(Theme.font(.footnote))
-                            .foregroundStyle(Theme.error)
-                    }
+                // A server from before several accounts sends no list; show its one account.
+                let accounts = status.accounts.isEmpty
+                    ? [GoogleCalendarAccount(id: "", email: status.email, lastSyncedAt: status.lastSyncedAt, lastSyncError: status.lastSyncError)]
+                    : status.accounts
+                ForEach(accounts) { account in
+                    accountRow(account)
                 }
                 HStack(spacing: Theme.grid) {
                     Button(isSyncing ? "Syncing…" : "Sync now") { Task { await sync() } }
                         .buttonStyle(SecondaryButtonStyle())
-                        .disabled(isSyncing)
-                    Button("Disconnect", role: .destructive) { Task { await disconnect() } }
+                        .disabled(isSyncing || isConnecting)
+                    Button(isConnecting ? "Connecting…" : "Add account") { Task { await connect() } }
                         .buttonStyle(SecondaryButtonStyle())
+                        .disabled(isSyncing || isConnecting)
                 }
+                .padding(.top, Theme.grid)
+                Text("Each account's primary calendar shows on Today. A meeting on more than one of them shows once.")
+                    .font(Theme.font(.footnote))
+                    .foregroundStyle(Theme.onSurfaceVariant)
             } else {
-                Text("Connect your Google Calendar so events show up on Today and count toward your day's availability.")
+                Text("Connect your Google Calendar so events show up on Today and count toward your day's availability. You can connect more than one Google account.")
                     .font(Theme.font(.footnote))
                     .foregroundStyle(Theme.onSurfaceVariant)
                 Button(isConnecting ? "Connecting…" : "Connect Google Calendar") { Task { await connect() } }
@@ -359,6 +398,40 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // Two buttons in one List row: without this, a tap anywhere fires both.
         .buttonStyle(.borderless)
+    }
+
+    private func accountRow(_ account: GoogleCalendarAccount) -> some View {
+        HStack(alignment: .top, spacing: Theme.grid * 2) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account.email ?? "Google account")
+                    .font(Theme.font(.subheadline, weight: .medium))
+                    .foregroundStyle(Theme.onSurface)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let error = account.lastSyncError {
+                    Text(error)
+                        .font(Theme.font(.footnote))
+                        .foregroundStyle(Theme.error)
+                        .lineLimit(2)
+                } else if let synced = account.lastSyncedAt {
+                    Text("Synced \(synced, format: .relative(presentation: .named))")
+                        .font(Theme.font(.footnote))
+                        .foregroundStyle(Theme.onSurfaceVariant)
+                } else {
+                    Text("Not synced yet")
+                        .font(Theme.font(.footnote))
+                        .foregroundStyle(Theme.onSurfaceVariant)
+                }
+            }
+            Spacer(minLength: 0)
+            Button(disconnectingId == account.id ? "Disconnecting…" : "Disconnect", role: .destructive) {
+                Task { await disconnect(account) }
+            }
+            .font(Theme.font(.footnote, weight: .medium))
+            .foregroundStyle(Theme.error)
+            .disabled(disconnectingId != nil)
+        }
+        .padding(.vertical, 4)
     }
 
     private func refreshStatus() async {
@@ -375,23 +448,39 @@ struct SettingsView: View {
         defer { isConnecting = false }
         do {
             let url = try await client.googleCalendarConnectURL()
-            _ = try await webAuthSession.authenticate(using: url, callbackURLScheme: "tempo")
+            // The server's callback redirects here (on `APP_URL`'s host); the sheet catches it
+            // because the app has this domain under `webcredentials` in its entitlements.
+            _ = try await webAuthSession.authenticate(
+                using: url,
+                callback: .https(host: "tempo.designbyjohnwayne.com", path: "/ios/google-calendar"),
+                additionalHeaderFields: [:]
+            )
             await refreshStatus()
             await model.reload()
         } catch is CancellationError {
-            // User dismissed the sheet — not an error worth surfacing.
+            // User dismissed the sheet — not an error worth surfacing. Google may still have
+            // connected (if the sheet showed the return page instead of closing), so look.
+            await refreshStatus()
         } catch let authError as ASWebAuthenticationSessionError where authError.code == .canceledLogin {
             // Same dismissal, thrown as an NSError instead on some OS versions.
+            await refreshStatus()
         } catch {
             errorMessage = "Couldn't connect Google Calendar. Try again."
         }
     }
 
-    private func disconnect() async {
+    private func disconnect(_ account: GoogleCalendarAccount) async {
         guard let client = session.client else { return }
         errorMessage = nil
+        disconnectingId = account.id
+        defer { disconnectingId = nil }
         do {
-            try await client.disconnectGoogleCalendar()
+            // An empty id is the one account an older server described without a list.
+            if account.id.isEmpty {
+                try await client.disconnectGoogleCalendar()
+            } else {
+                try await client.disconnectGoogleCalendar(accountId: account.id)
+            }
             await refreshStatus()
             // The server purges the mirrored events; drop them from Today too.
             await model.reload()

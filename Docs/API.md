@@ -337,7 +337,9 @@ Upsert.
   "autoplanEnabled": true,
   "autoplanTimezone": "America/Los_Angeles",
   "workDayStart": "09:00",
-  "workDayEnd": "17:00"
+  "workDayEnd": "17:00",
+  "habitReminderEnabled": true,
+  "habitReminderTime": "20:00"
 }
 ```
 
@@ -347,7 +349,11 @@ Fields:
 - `notificationsEnabled` — boolean. Default `false`.
 - `adaptiveTheme` — boolean. Default `false`. Tints UI based on `currentEnergy`.
 - `autoplanEnabled` — boolean. Default `false`. Opts the user into the server-side morning auto-plan (see *Internal endpoints* below).
-- `autoplanTimezone` — IANA timezone string. Default `"America/Los_Angeles"`. Determines when "today" rolls over for idempotency.
+- `autoplanTimezone` — IANA timezone string. Default `"America/Los_Angeles"`. Determines when "today" rolls over for idempotency, and the zone the habit reminder time is read in.
+- `workDayStart`, `workDayEnd` — `"HH:MM"` local wall-clock. Defaults `"09:00"` and `"17:00"`.
+- `habitReminderEnabled` — boolean. Default `false`. One push a day to the user's iOS devices at `habitReminderTime` if any habit is still open that day (see `Docs/PushNotifications.md`).
+- `habitReminderTime` — `"HH:MM"` (24-hour). Default `"20:00"`. Anything else is a `400`.
+- `habitReminderLastDate` — read-only; the local date the habit reminder last went out. Ignored on write.
 
 ---
 
@@ -504,7 +510,9 @@ Log a new mood entry. Also auto-completes any non-archived habit whose name cont
 { "value": 72, "note": "Energized after walk" }
 ```
 
-**400** if `value` is missing or out of range (1–100).
+Optional, for clients that queue check-ins offline: `id` (UUID; a repeat with the same id returns the existing entry with **200**, another user's id is **409**), `createdAt` (ISO time it was logged; clamped to now), and `date` (the client's local `yyyy-MM-dd`, used for the mood-habit check-off instead of the server's UTC date).
+
+**400** if `value` is missing or out of range (1–100), or `id` / `date` / `createdAt` is malformed.
 
 #### `GET /api/mood`
 Get history.
@@ -513,6 +521,46 @@ Get history.
 
 #### `GET /api/mood/latest`
 Most recent entry, or `null` if none.
+
+#### `DELETE /api/mood/:id`
+Delete an entry. **204** on success, **404** if it doesn't exist or isn't yours. A habit the check-in completed stays completed.
+
+---
+
+### Smart capture
+
+#### `POST /api/smart-capture`
+Suggested fields for a new todo from its title: the web capture drawer's classifier (`useSmartCapture`), run on the server for clients without their own Anthropic client. Requires the `ai` scope, shares the AI rate limit, and counts against the daily AI cap (**429** `ai_budget_exceeded` once reached).
+
+**Body:** `{ "title": "Pay the water bill by Friday" }`
+
+**Response:**
+```json
+{ "suggestions": { "energyLevel": "low", "size": "small", "impact": 3, "estimatedMinutes": 5, "dueDate": "2026-10-23" } }
+```
+
+Every field is optional; invalid ones are dropped, `project` is always one of the user's existing projects, and `dueDate` is `yyyy-MM-dd` in the user's local calendar. `suggestions` is `null` for titles under 5 characters or when nothing fits. **403** without the `ai` scope, **503** if the server has no Anthropic key.
+
+---
+
+### Push
+
+Devices that receive APNs pushes (see `Docs/PushNotifications.md`). Write scope.
+
+#### `PUT /api/push/devices`
+Register (or move) this device's token for the signed-in user. Registering a token another account had moves it here.
+
+**Body:**
+```json
+{ "token": "<hex APNs device token>", "environment": "sandbox", "bundleId": "com.johnwaynehill.Tempo" }
+```
+
+`environment` is `sandbox` for Xcode debug builds, `production` for TestFlight and App Store builds. **400** on a malformed token or environment.
+
+#### `DELETE /api/push/devices/:token`
+Stop pushing to this device for this user (sign-out). **204**.
+
+Todos also gain a server-owned `reminderPushedAt` (ignored on write): when the reminder went out as a push. Changing `reminderAt` clears it.
 
 ---
 

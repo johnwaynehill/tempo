@@ -135,7 +135,7 @@ struct BacklogView: View {
         .sheet(isPresented: $showNew) {
             // A new todo inherits the filters you're looking through, as on the web.
             NewTodoSheet(status: .backlog, project: projectFilter, energy: energyFilter)
-                .presentationDetents([.height(220)])
+                .presentationDetents([.large])
         }
         .tabRootChrome()
         .task { await model.loadIfNeeded() }
@@ -217,7 +217,7 @@ struct BacklogView: View {
             .navigates(to: todo.id)
             .cardRow()
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                Button("Today", systemImage: "circle.circle") {
+                Button("Today", systemImage: "sun.max") {
                     Task { await model.pin(id: todo.id) }
                 }
                 .tint(Theme.primary)
