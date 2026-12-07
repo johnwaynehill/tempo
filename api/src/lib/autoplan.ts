@@ -22,7 +22,7 @@ import { sendPlanReady } from './push.js'
 const TARGET_COUNT_MIN = 3
 const TARGET_COUNT_MAX = 5
 const CANDIDATE_POOL_SIZE = 12          // top-N heuristic candidates fed to the AI
-const ANTHROPIC_MODEL = 'claude-sonnet-4-5'
+const ANTHROPIC_MODEL = 'claude-sonnet-5-5'
 const ANTHROPIC_TIMEOUT_MS = 20_000
 
 // Projects whose todos should never be suggested for Today *before* their due
@@ -247,7 +247,11 @@ async function rankWithAI(
       },
       body: JSON.stringify({
         model: ANTHROPIC_MODEL,
-        max_tokens: 400,
+        // Sonnet 5.5 thinks by default and can't disable it; `low` effort keeps
+        // thinking short for a pick-from-a-list task. Thinking counts toward
+        // max_tokens, so leave room beyond the ~100-token JSON answer.
+        max_tokens: 2000,
+        output_config: { effort: 'low' },
         system,
         messages: [
           {
