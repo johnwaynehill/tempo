@@ -19,14 +19,13 @@ interface ModelPrice {
 /**
  * The models Tempo is allowed to call through the proxy. Anything else is
  * rejected before it reaches Anthropic, so a leaked key can't be pointed at a
- * pricier model. Sonnet 4.5 is billed at the Sonnet 4.6 tier rate. Sonnet 4 is
- * retired upstream (404) and deliberately absent.
+ * pricier model. Sonnet 4 and Sonnet 4.5 are retired upstream (404) and
+ * deliberately absent.
  */
 export const MODEL_PRICES: Record<string, ModelPrice> = {
-  'claude-sonnet-4-5': { input: 3, output: 15 },
-  'claude-sonnet-4-5-20250929': { input: 3, output: 15 },
   'claude-sonnet-4-6': { input: 3, output: 15 },
   'claude-sonnet-5': { input: 2, output: 10 },
+  'claude-sonnet-5-5': { input: 2, output: 10 },
   'claude-haiku-4-5': { input: 1, output: 5 },
   'claude-haiku-4-5-20251001': { input: 1, output: 5 },
 }
