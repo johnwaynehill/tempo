@@ -189,7 +189,7 @@ export const api = {
     }).then(r => fromApi(r, [])),
   },
   todaySet: {
-    get: (date: string) => apiFetch<{ userId: string; date: string; todoIds: string[]; exists?: boolean }>(`/api/today-set?date=${date}`),
+    get: (date: string) => apiFetch<{ userId: string; date: string; todoIds: string[]; reasons?: Record<string, string> | null; exists?: boolean }>(`/api/today-set?date=${date}`),
     update: (data: { date: string; todoIds: string[] }) => apiFetch<Record<string, unknown>>('/api/today-set', {
       method: 'PUT', body: JSON.stringify(data),
     }),

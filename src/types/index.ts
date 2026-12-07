@@ -120,6 +120,8 @@ export interface TodaySet {
   exists?: boolean
   date: string       // ISO date string, e.g. "2026-03-29"
   todo_ids: string[] // IDs of the todos selected for the day
+  /** Autoplan's one-line "why this" per todo id, when the morning autoplan picked the set. */
+  reasons?: Record<string, string>
 }
 
 // --- Weekly Review ---

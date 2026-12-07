@@ -1,0 +1,236 @@
+/**
+ * What the morning autoplan tells Claude about the person and the day
+ * (Docs/SmarterAutoplan.md, phase 1): the "Planning profile" note, today's
+ * calendar, and a richer line per candidate todo. Pure formatting lives here;
+ * the two loaders are the only database reads.
+ */
+
+import { and, eq, gt, lt, sql } from 'drizzle-orm'
+import { db, schema } from '../db/index.js'
+
+type TodoRow = typeof schema.todos.$inferSelect
+type EventRow = typeof schema.calendarEvents.$inferSelect
+
+/** The note autoplan reads, matched case-insensitively on its trimmed title. */
+export const PLANNING_PROFILE_TITLE = 'planning profile'
+/** Longer profiles are cut here, so one note can't blow up the prompt. */
+export const PLANNING_PROFILE_MAX_CHARS = 6000
+const DESCRIPTION_MAX_CHARS = 200
+
+// --- Loaders ---
+
+/** The user's Planning profile note, newest first if there are several; null if none. */
+export async function loadPlanningProfile(userId: string): Promise<string | null> {
+  const [note] = await db
+    .select({ content: schema.notes.content })
+    .from(schema.notes)
+    .where(and(
+      eq(schema.notes.userId, userId),
+      sql`lower(trim(${schema.notes.title})) = ${PLANNING_PROFILE_TITLE}`,
+    ))
+    .orderBy(sql`${schema.notes.updatedAt} desc`)
+    .limit(1)
+  const content = note?.content.trim()
+  if (!content) return null
+  return content.length > PLANNING_PROFILE_MAX_CHARS
+    ? `${content.slice(0, PLANNING_PROFILE_MAX_CHARS)}\n[profile cut off here]`
+    : content
+}
+
+/**
+ * Events touching `todayDate` in the user's timezone. Pulls a generous window
+ * around now and filters precisely in JS, so the timezone math stays in one place.
+ */
+export async function loadDayEvents(userId: string, timezone: string, todayDate: string): Promise<EventRow[]> {
+  const now = Date.now()
+  const rows = await db
+    .select()
+    .from(schema.calendarEvents)
+    .where(and(
+      eq(schema.calendarEvents.userId, userId),
+      lt(schema.calendarEvents.startTime, new Date(now + 48 * 3600_000)),
+      gt(schema.calendarEvents.endTime, new Date(now - 48 * 3600_000)),
+    ))
+  return rows
+    .filter((e) => eventTouchesDay(e, timezone, todayDate))
+    .sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
+}
+
+// --- Pure helpers ---
+
+export function localDateString(date: Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(date)
+}
+
+function localTime(date: Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(date)
+}
+
+/** Whole days from a to b (YYYY-MM-DD strings). */
+export function daysBetween(a: string, b: string): number {
+  const [ay, am, ad] = a.split('-').map(Number)
+  const [by, bm, bd] = b.split('-').map(Number)
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86_400_000)
+}
+
+/**
+ * All-day events are stored at 12:00 UTC on their date with an exclusive end
+ * date (as Google sends them), so compare their UTC dates. Timed events count
+ * if any part of them falls on the local day.
+ */
+export function eventTouchesDay(
+  e: Pick<EventRow, 'allDay' | 'startTime' | 'endTime'>,
+  timezone: string,
+  todayDate: string,
+): boolean {
+  if (e.allDay) {
+    const startDay = e.startTime.toISOString().slice(0, 10)
+    const endDay = e.endTime.toISOString().slice(0, 10)
+    return startDay <= todayDate && (todayDate < endDay || startDay === endDay)
+  }
+  const startDay = localDateString(e.startTime, timezone)
+  const endDay = localDateString(new Date(e.endTime.getTime() - 1), timezone)
+  return startDay <= todayDate && todayDate <= endDay
+}
+
+export function formatEvent(e: Pick<EventRow, 'allDay' | 'startTime' | 'endTime' | 'title'>, timezone: string): string {
+  if (e.allDay) return `- all day: ${e.title}`
+  return `- ${localTime(e.startTime, timezone)}–${localTime(e.endTime, timezone)} ${e.title}`
+}
+
+function dueText(dueDate: Date, timezone: string, todayDate: string): string {
+  const days = daysBetween(todayDate, localDateString(dueDate, timezone))
+  if (days === 0) return 'due today'
+  if (days === 1) return 'due tomorrow'
+  if (days > 1) return `due in ${days} days`
+  return `overdue by ${-days} day${days === -1 ? '' : 's'}`
+}
+
+/** One line per todo: everything Claude needs to judge it, nothing it doesn't. */
+export function serializeTodo(t: TodoRow, timezone: string, todayDate: string): string {
+  const parts = [`id:${t.id}`, `"${t.title}"`]
+  if (t.project) parts.push(`project:${t.project}`)
+  if (t.size) parts.push(`size:${t.size}`)
+  if (t.energyLevel) parts.push(`energy:${t.energyLevel}`)
+  if (t.impact != null) parts.push(`impact:${t.impact}/5`)
+  if (t.estimatedMinutes) parts.push(`est:${t.estimatedMinutes}min`)
+  if (t.dueDate) parts.push(dueText(t.dueDate, timezone, todayDate))
+  if (t.supports) parts.push(`supports:"${t.supports}"`)
+  if (t.status === 'today_pinned') parts.push('on Today yesterday, not done')
+  const ageDays = daysBetween(localDateString(t.createdAt, timezone), todayDate)
+  parts.push(ageDays <= 0 ? 'added today' : `added ${ageDays}d ago`)
+  const description = t.description?.replace(/\s+/g, ' ').trim()
+  if (description) {
+    parts.push(`notes:"${description.length > DESCRIPTION_MAX_CHARS
+      ? `${description.slice(0, DESCRIPTION_MAX_CHARS)}…`
+      : description}"`)
+  }
+  return parts.join(' | ')
+}
+
+/** Reason shown on Today for a due or overdue chore, which autoplan adds without asking Claude. */
+export function mandatoryReason(t: TodoRow, timezone: string, todayDate: string): string {
+  if (!t.dueDate) return 'Chore due today'
+  const days = daysBetween(todayDate, localDateString(t.dueDate, timezone))
+  if (days >= 0) return 'Chore due today'
+  return `Chore, ${-days} day${days === -1 ? '' : 's'} overdue`
+}
+
+// --- Prompt ---
+
+export const MAX_PICKS = 5
+
+const RULES = `You plan one person's Today in Tempo, a task app built for ADHD. Each morning you choose which of their todos go on Today.
+
+How to choose:
+- Fit the day. Use the planning profile and today's calendar to judge how much time and energy they really have. A packed workday may only have room for one small thing; an open weekend day, up to ${MAX_PICKS}. Fewer, well-chosen picks beat a full list they won't touch.
+- Add up estimates. Chores already on Today use up some of the available time.
+- Follow the profile: its schedule, goals, focus times, ADHD notes and anything it says never to put on Today. Where it says nothing, weigh due dates, impact, and starting with a quick win.
+- Make the set doable together: not all large, not all tiny, in the order they'd best be done.
+- Pick between 1 and ${MAX_PICKS} todos, only from the candidate list, by id.
+
+For each pick, write a reason: one sentence under 15 words, to them ("you"), saying why it belongs on today. Plain and warm. State facts, never pressure or guilt. No exclamation marks.`
+
+const NO_PROFILE = `They haven't written a planning profile yet. Assume a regular weekday leaves an hour or two in the evening and a weekend day leaves more.`
+
+export function buildSystemPrompt(profile: string | null): string {
+  return profile
+    ? `${RULES}\n\nTheir planning profile, in their own words:\n<planning_profile>\n${profile}\n</planning_profile>`
+    : `${RULES}\n\n${NO_PROFILE}`
+}
+
+export function buildUserMessage(input: {
+  todayDate: string
+  timezone: string
+  currentEnergy: string | null
+  events: Pick<EventRow, 'allDay' | 'startTime' | 'endTime' | 'title'>[]
+  mandatory: TodoRow[]
+  candidates: TodoRow[]
+}): string {
+  const { todayDate, timezone } = input
+  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long' })
+    .format(new Date(`${todayDate}T12:00:00Z`))
+  const lines = [
+    `Today is ${weekday}, ${todayDate} (${timezone}).`,
+    `Energy they last set: ${input.currentEnergy ?? 'not set'}.`,
+    '',
+    'Their calendar today (personal calendars only; the work calendar is not connected):',
+    ...(input.events.length > 0 ? input.events.map((e) => formatEvent(e, timezone)) : ['- nothing scheduled']),
+    '',
+    'Already on Today (due or overdue chores, always included):',
+    ...(input.mandatory.length > 0
+      ? input.mandatory.map((t) => `- ${serializeTodo(t, timezone, todayDate)}`)
+      : ['- none']),
+    '',
+    'Candidates:',
+    ...input.candidates.map((t) => `- ${serializeTodo(t, timezone, todayDate)}`),
+  ]
+  return lines.join('\n')
+}
+
+/** Structured output for the picks: ordered, one reason each. */
+export const PICKS_SCHEMA = {
+  type: 'object',
+  properties: {
+    picks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          todo_id: { type: 'string' },
+          reason: { type: 'string' },
+        },
+        required: ['todo_id', 'reason'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['picks'],
+  additionalProperties: false,
+} as const
+
+export interface AutoplanPick {
+  id: string
+  reason: string
+}
+
+/** Keep picks that name a real candidate, once each, at most MAX_PICKS; tidy the reasons. */
+export function validatePicks(raw: unknown, candidateIds: Set<string>): AutoplanPick[] | null {
+  const picks = (raw as { picks?: unknown } | null)?.picks
+  if (!Array.isArray(picks)) return null
+  const seen = new Set<string>()
+  const out: AutoplanPick[] = []
+  for (const p of picks) {
+    const id = (p as { todo_id?: unknown })?.todo_id
+    const reason = (p as { reason?: unknown })?.reason
+    if (typeof id !== 'string' || !candidateIds.has(id) || seen.has(id)) continue
+    seen.add(id)
+    out.push({ id, reason: typeof reason === 'string' ? reason.trim().slice(0, 160) : '' })
+    if (out.length === MAX_PICKS) break
+  }
+  return out
+}
