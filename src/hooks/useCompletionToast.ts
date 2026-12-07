@@ -42,10 +42,11 @@ export function useCompletionToast() {
       return
     }
 
-    // Give AI 800ms to respond before showing fallback
+    // Give AI 1.5 s to respond before showing fallback. Sonnet 5.5 answered in
+    // 0.8–1.5 s in testing, so 800 ms often showed the fallback instead.
     const fallbackTimer = setTimeout(() => {
       if (!shown.current) showMessage(fallback)
-    }, 800)
+    }, 1500)
 
     try {
       const response = await anthropic.messages.create({

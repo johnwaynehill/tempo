@@ -33,7 +33,7 @@ export const anthropic = new Anthropic({
 })
 
 // Sonnet 5.5 thinks by default, which the one-line helpers (60–120 max_tokens, an
-// 800 ms toast deadline) can't afford, so every call passes AI_THINKING_OFF.
+// 1.5 s toast deadline) can't afford, so every call passes AI_THINKING_OFF.
 // Sonnet 5.5 rejects `{ type: 'disabled' }` with a 400; `between_tools` is its
 // thinking-off setting. Only Sonnet 5.5 accepts it: change both together. The
 // SDK's types predate it, hence the cast.
