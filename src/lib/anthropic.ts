@@ -32,10 +32,13 @@ export const anthropic = new Anthropic({
   fetch: authedFetch,
 })
 
-// Sonnet 4 was retired (the API now 404s on it). Sonnet 5 runs adaptive thinking by
-// default, which the one-line helpers don't want — every call passes AI_THINKING_OFF.
-export const AI_MODEL = 'claude-sonnet-5'
-export const AI_THINKING_OFF = { type: 'disabled' } as const
+// Sonnet 5.5 thinks by default, which the one-line helpers (60–120 max_tokens, an
+// 800 ms toast deadline) can't afford, so every call passes AI_THINKING_OFF.
+// Sonnet 5.5 rejects `{ type: 'disabled' }` with a 400; `between_tools` is its
+// thinking-off setting. Only Sonnet 5.5 accepts it: change both together. The
+// SDK's types predate it, hence the cast.
+export const AI_MODEL = 'claude-sonnet-5-5'
+export const AI_THINKING_OFF = { type: 'between_tools' } as unknown as Anthropic.ThinkingConfigParam
 
 export const AI_BUDGET_MESSAGE = "Tempo AI is resting until tomorrow. Today's AI budget is used up."
 

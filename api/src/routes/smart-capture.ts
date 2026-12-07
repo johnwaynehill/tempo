@@ -53,7 +53,8 @@ router.post('/', async (req, res) => {
       body: JSON.stringify({
         model: SMART_CAPTURE_MODEL,
         max_tokens: 120,
-        thinking: { type: 'disabled' },
+        // Sonnet 5.5's thinking-off setting; `disabled` is a 400 on it.
+        thinking: { type: 'between_tools' },
         system: smartCaptureSystemPrompt(spend.date, projectNames),
         messages: [{ role: 'user', content: title }],
       }),
