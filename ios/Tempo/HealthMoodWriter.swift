@@ -12,14 +12,6 @@ enum HealthMoodResult: Sendable, Equatable {
     /// The person didn't allow Tempo to write State of Mind.
     case notAuthorized
     case failed
-
-    /// Whether the sheet should mention that Health wasn't updated.
-    var needsNote: Bool {
-        switch self {
-        case .skipped, .saved: false
-        case .unavailable, .notAuthorized, .failed: true
-        }
-    }
 }
 
 /// Writes mood check-ins to Apple Health as State of Mind samples. Write only: the app
