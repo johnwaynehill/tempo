@@ -148,7 +148,8 @@ const RULES = `You plan one person's Today in Tempo, a task app built for ADHD. 
 
 How to choose:
 - Fit the day. Use the planning profile and today's calendar to judge how much time and energy they really have. A packed workday may only have room for one small thing; an open weekend day, up to ${MAX_PICKS}. Fewer, well-chosen picks beat a full list they won't touch.
-- Add up estimates. Chores already on Today use up some of the available time.
+- Add up estimates against the time they really have.
+- Chore-project todos that are due or overdue need doing soon, but you decide when. Take one when the day has room; leave it for a lighter day when it doesn't. The longer one is overdue, the stronger its case.
 - Follow the profile: its schedule, goals, focus times, ADHD notes and anything it says never to put on Today. Where it says nothing, weigh due dates, impact, and starting with a quick win.
 - Make the set doable together: not all large, not all tiny, in the order they'd best be done.
 - Pick between 1 and ${MAX_PICKS} todos, only from the candidate list, by id.
@@ -168,7 +169,6 @@ export function buildUserMessage(input: {
   timezone: string
   currentEnergy: string | null
   events: Pick<EventRow, 'allDay' | 'startTime' | 'endTime' | 'title'>[]
-  mandatory: TodoRow[]
   candidates: TodoRow[]
 }): string {
   const { todayDate, timezone } = input
@@ -180,11 +180,6 @@ export function buildUserMessage(input: {
     '',
     'Their calendar today (personal calendars only; the work calendar is not connected):',
     ...(input.events.length > 0 ? input.events.map((e) => formatEvent(e, timezone)) : ['- nothing scheduled']),
-    '',
-    'Already on Today (due or overdue chores, always included):',
-    ...(input.mandatory.length > 0
-      ? input.mandatory.map((t) => `- ${serializeTodo(t, timezone, todayDate)}`)
-      : ['- none']),
     '',
     'Candidates:',
     ...input.candidates.map((t) => `- ${serializeTodo(t, timezone, todayDate)}`),

@@ -218,7 +218,6 @@ interface DayContext {
   currentEnergy: EnergyLevel | null
   profile: string | null
   events: Awaited<ReturnType<typeof loadDayEvents>>
-  mandatory: TodoRow[]
 }
 
 /**
@@ -366,9 +365,11 @@ export async function runAutoplanForUser(
   const currentEnergy = (prefs?.currentEnergy ?? null) as EnergyLevel | null
   // Autoplan replaces Today, so what's pinned now (yesterday's plan) is fair game.
   const { candidates, mandatory } = selectCandidates(todos, currentEnergy, todayDate, timezone, { includePinned: true })
-  // Due chores are added regardless; Claude sees them as already on Today, not as options.
+  // Claude decides whether a due or overdue chore fits today, so chores are
+  // ordinary options for it. Only the heuristic fallback forces them in.
   const mandatoryIds = new Set(mandatory.map((t) => t.id))
   const choices = candidates.filter((t) => !mandatoryIds.has(t.id))
+  const aiChoices = [...mandatory, ...choices]
 
   const [profile, events] = await Promise.all([
     loadPlanningProfile(userId),
@@ -385,8 +386,8 @@ export async function runAutoplanForUser(
     source = 'heuristic'
   } else {
     const aiPicks = await rankWithAI(
-      choices,
-      { todayDate, timezone, currentEnergy, profile, events, mandatory },
+      aiChoices,
+      { todayDate, timezone, currentEnergy, profile, events },
       userId,
     )
     if (aiPicks && aiPicks.length >= 1) {
@@ -405,13 +406,10 @@ export async function runAutoplanForUser(
     }
   }
 
-  // Mandatory due-or-overdue items (e.g. Chores) are never left out just
-  // because the AI/heuristic pass didn't happen to choose them — a chore
-  // that's due, or late, is a commitment, not a suggestion it's free to skip.
-  // Added on top of the 3–5 target, not counted against it, so Today runs
-  // over 5 items rather than dropping any of them. Order: mandatory first,
-  // so they read as the non-negotiable part of the day.
-  if (mandatory.length > 0) {
+  // Without Claude, due-or-overdue chores (the heuristic can't weigh them
+  // against the day) are always added, on top of the 3–5 target and first.
+  // With Claude, they were options it could take or leave.
+  if (source === 'heuristic' && mandatory.length > 0) {
     const alreadyPicked = new Set(pickedIds)
     const additions = mandatory.map((t) => t.id).filter((id) => !alreadyPicked.has(id))
     pickedIds = [...additions, ...pickedIds]

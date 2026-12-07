@@ -59,21 +59,28 @@ goals, never on Today. Capped at 6,000 characters. Without the note, autoplan wo
 as before but with the new prompt.
 
 **Day context.** The prompt states the date and weekday, today's timed calendar events
-with local times, all-day events, the current energy setting, and the due or overdue
-Chores already on Today with their estimates, so their time counts.
+with local times, all-day events and the current energy setting.
 
 **Bigger, richer pool.** 25 candidates instead of 12, each with its description (first
 200 characters), estimate, how long it has existed, `supports`, and days until or past
 its due date.
 
-**Claude picks the count.** 1 to 5 discretionary picks, sized to the capacity the profile
+**Claude picks the count.** 1 to 5 picks, sized to the capacity the profile
 and calendar describe. Structured output (`output_config.format`) returns
 `{ picks: [{ todo_id, reason }] }`, so no fence-stripping. Effort `medium`, since it's one
 call a day and the reasoning is the point.
 
+**Claude decides on due chores** (changed 2026-12-07, after the first live dry run
+filled half of Today with overdue chores). Due or overdue Chore-project todos are
+ordinary candidates, marked "due today" or "overdue by N days", and the prompt tells
+Claude to take one when the day has room and that a longer delay strengthens its case.
+Only the heuristic fallback (no API key, or the call fails) still adds every due chore
+on top of its picks. The non-AI Today set (`generateTodaySet`) is unchanged.
+
 **Why-lines on Today.** Reasons are stored in a new `today_sets.reasons` jsonb column
-(`{ [todoId]: reason }`) and shown under each pick on the web Today page. Mandatory
-chores get a server-written reason ("Chore due today", "Chore, 2 days overdue").
+(`{ [todoId]: reason }`) and shown under each pick on the web Today page. When the
+heuristic fallback forces chores in, they get a server-written reason ("Chore due
+today", "Chore, 2 days overdue").
 iOS shows them in a follow-up.
 
 **Dry run.** `POST /api/internal/autoplan?dryRun=1` returns the picks, reasons and the
