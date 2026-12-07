@@ -16,14 +16,26 @@ import { getSpendToday, recordUsage } from './ai-usage.js'
 import { localDate } from './ai-pricing.js'
 import type { TokenUsage } from './ai-pricing.js'
 import { sendPlanReady } from './push.js'
+import {
+  buildSystemPrompt,
+  buildUserMessage,
+  formatEvent,
+  loadDayEvents,
+  loadPlanningProfile,
+  mandatoryReason,
+  PICKS_SCHEMA,
+  validatePicks,
+  type AutoplanPick,
+} from './autoplan-context.js'
 
 // --- Tunables ---
 
 const TARGET_COUNT_MIN = 3
 const TARGET_COUNT_MAX = 5
-const CANDIDATE_POOL_SIZE = 12          // top-N heuristic candidates fed to the AI
+const CANDIDATE_POOL_SIZE = 25          // top-N heuristic candidates fed to the AI
 const ANTHROPIC_MODEL = 'claude-sonnet-5-5'
-const ANTHROPIC_TIMEOUT_MS = 20_000
+// Effort `medium` on a 25-todo pool with a profile can take a while; the cron has no deadline.
+const ANTHROPIC_TIMEOUT_MS = 90_000
 
 // Projects whose todos should never be suggested for Today *before* their due
 // date (not urgent yet), but are guaranteed on it — and every day after, until
@@ -157,13 +169,14 @@ function selectCandidates(
   currentEnergy: EnergyLevel | null | undefined,
   todayDateStr: string,
   timezone: string,
+  opts: { includePinned?: boolean } = {},
 ): CandidateSelection {
   const now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
 
   const eligible = todos.filter((t) => {
-    if (t.status === 'done' || t.status === 'today_pinned') return false
-    if (t.status === 'inbox') return false
+    if (t.status === 'done' || t.status === 'inbox') return false
+    if (t.status === 'today_pinned' && !opts.includePinned) return false
     if (t.status === 'deferred' && t.deferUntil && t.deferUntil > now) return false
     if (t.dismissedFromToday && t.dismissedFromToday >= today) return false
 
@@ -176,11 +189,18 @@ function selectCandidates(
     return true
   })
 
-  const candidates = eligible
-    .map((todo) => ({ todo, score: scoreTodo(todo, currentEnergy, todayDateStr, timezone) }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, CANDIDATE_POOL_SIZE)
-    .map((s) => s.todo)
+  // Still-pinned todos (yesterday's plan, when the morning run replaces Today)
+  // always make the pool, outside the cap, so unfinished picks can carry over.
+  const carried = eligible.filter((t) => t.status === 'today_pinned')
+  const candidates = [
+    ...carried,
+    ...eligible
+      .filter((t) => t.status !== 'today_pinned')
+      .map((todo) => ({ todo, score: scoreTodo(todo, currentEnergy, todayDateStr, timezone) }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, CANDIDATE_POOL_SIZE)
+      .map((s) => s.todo),
+  ]
 
   // Oldest due date first, so the most overdue chore leads.
   const mandatory = eligible
@@ -192,47 +212,37 @@ function selectCandidates(
 
 // --- AI ranking ---
 
-function serializeTodoForAI(t: TodoRow): string {
-  const parts = [`id:"${t.id}"`, `"${t.title}"`]
-  if (t.energyLevel) parts.push(`energy:${t.energyLevel}`)
-  if (t.size) parts.push(`size:${t.size}`)
-  if (t.impact != null) parts.push(`impact:${t.impact}`)
-  if (t.estimatedMinutes) parts.push(`est:${t.estimatedMinutes}min`)
-  if (t.dueDate) parts.push(`due:${t.dueDate.toISOString().split('T')[0]}`)
-  if (t.project) parts.push(`proj:${t.project}`)
-  return parts.join(' | ')
+interface DayContext {
+  todayDate: string
+  timezone: string
+  currentEnergy: EnergyLevel | null
+  profile: string | null
+  events: Awaited<ReturnType<typeof loadDayEvents>>
+  mandatory: TodoRow[]
 }
 
 /**
- * Ask Anthropic to pick 3–5 todo IDs from the candidate pool. Returns an
- * ordered list of IDs, or null if the AI call fails (heuristic fallback
- * caller will use the top-N from the candidate pool instead).
+ * Ask Claude for 1–5 picks, in order, each with a one-line reason, judged
+ * against the person's Planning profile and today's calendar
+ * (Docs/SmarterAutoplan.md). Returns null if the call fails or is declined,
+ * so the caller falls back to the heuristic.
  */
 async function rankWithAI(
   candidates: TodoRow[],
-  currentEnergy: EnergyLevel | null | undefined,
-  budget: { userId: string; timezone: string },
-): Promise<string[] | null> {
+  ctx: DayContext,
+  userId: string,
+): Promise<AutoplanPick[] | null> {
   const apiKey = process.env.ANTHROPIC_API_KEY
   if (!apiKey) return null
   if (candidates.length === 0) return []
 
   // The morning run counts toward the same daily cap as the proxy; over it, fall
   // back to the heuristic rather than spend.
-  const spend = await getSpendToday(budget.userId)
+  const spend = await getSpendToday(userId)
   if (spend.exceeded) {
-    console.warn(`[autoplan] user ${budget.userId} is over the daily AI budget; using heuristic`)
+    console.warn(`[autoplan] user ${userId} is over the daily AI budget; using heuristic`)
     return null
   }
-
-  const todoList = candidates.map(serializeTodoForAI).join('\n')
-  const system =
-    `You are Tempo, an ADHD productivity assistant. Each morning you choose the ` +
-    `3–5 tasks that should be on the user's Today view. Optimize for: a coherent ` +
-    `start-of-day load (avoid all-large or all-tiny), energy match, due-date ` +
-    `urgency, and momentum. Return ONLY valid JSON of the form ` +
-    `{"todo_ids":["...","...","..."]}. Include 3 to 5 IDs from the candidate list. ` +
-    `No prose, no markdown fences.`
 
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), ANTHROPIC_TIMEOUT_MS)
@@ -247,43 +257,44 @@ async function rankWithAI(
       },
       body: JSON.stringify({
         model: ANTHROPIC_MODEL,
-        // Sonnet 5.5 thinks by default and can't disable it; `low` effort keeps
-        // thinking short for a pick-from-a-list task. Thinking counts toward
-        // max_tokens, so leave room beyond the ~100-token JSON answer.
-        max_tokens: 2000,
-        output_config: { effort: 'low' },
-        system,
-        messages: [
-          {
-            role: 'user',
-            content: `Current energy: ${currentEnergy ?? 'not set'}\nCandidates:\n${todoList}\n\nPick 3–5.`,
-          },
-        ],
+        // Thinking counts toward max_tokens; the answer itself is a few hundred tokens.
+        max_tokens: 8000,
+        // One call a day where the judgment is the point: medium effort. The schema
+        // guarantees parseable picks, so no fence-stripping.
+        output_config: {
+          effort: 'medium',
+          format: { type: 'json_schema', schema: PICKS_SCHEMA },
+        },
+        system: buildSystemPrompt(ctx.profile),
+        messages: [{
+          role: 'user',
+          content: buildUserMessage({ ...ctx, candidates }),
+        }],
       }),
       signal: controller.signal,
     })
 
     if (!res.ok) {
-      console.warn('[autoplan] Anthropic returned', res.status)
+      console.warn('[autoplan] Anthropic returned', res.status, (await res.text()).slice(0, 300))
       return null
     }
 
-    const data = (await res.json()) as { content?: { type: string; text?: string }[]; usage?: TokenUsage }
-    if (data.usage) {
-      void recordUsage(budget.userId, localDate(budget.timezone), ANTHROPIC_MODEL, data.usage)
+    const data = (await res.json()) as {
+      content?: { type: string; text?: string }[]
+      stop_reason?: string
+      usage?: TokenUsage
     }
-    const text = data.content?.find((c) => c.type === 'text')?.text?.trim()
+    if (data.usage) {
+      void recordUsage(userId, localDate(ctx.timezone), ANTHROPIC_MODEL, data.usage)
+    }
+    if (data.stop_reason !== 'end_turn') {
+      console.warn('[autoplan] Anthropic stopped with', data.stop_reason)
+      return null
+    }
+    const text = data.content?.find((c) => c.type === 'text')?.text
     if (!text) return null
 
-    const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
-    const parsed = JSON.parse(cleaned) as { todo_ids?: string[] }
-    if (!Array.isArray(parsed.todo_ids)) return null
-
-    const candidateIds = new Set(candidates.map((c) => c.id))
-    const filtered = parsed.todo_ids.filter((id) => candidateIds.has(id))
-    // Clamp to 3–5; AI sometimes returns fewer or more.
-    if (filtered.length === 0) return null
-    return filtered.slice(0, TARGET_COUNT_MAX)
+    return validatePicks(JSON.parse(text), new Set(candidates.map((c) => c.id)))
   } catch (err) {
     console.warn('[autoplan] Anthropic call failed:', err)
     return null
@@ -300,6 +311,14 @@ export interface AutoplanResult {
   source: 'ai' | 'heuristic' | 'noop'
   candidateCount: number
   todayDate: string  // YYYY-MM-DD in user's tz
+  /** Why each pick is on Today, keyed by todo id (shown on Today). */
+  reasons?: Record<string, string>
+  /** Dry runs only: what autoplan saw, for tuning the Planning profile. */
+  dryRun?: {
+    picks: { id: string; title: string; reason: string }[]
+    profileChars: number
+    events: string[]
+  }
 }
 
 /**
@@ -312,7 +331,7 @@ export interface AutoplanResult {
 export async function runAutoplanForUser(
   userId: string,
   timezone: string,
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; dryRun?: boolean } = {},
 ): Promise<AutoplanResult> {
   // Compute "today" in the user's timezone — Postgres date column expects YYYY-MM-DD.
   const todayDate = new Intl.DateTimeFormat('en-CA', {
@@ -328,7 +347,7 @@ export async function runAutoplanForUser(
     .from(schema.userPreferences)
     .where(eq(schema.userPreferences.userId, userId))
 
-  if (!opts.force && prefs?.autoplanLastRunDate === todayDate) {
+  if (!opts.force && !opts.dryRun && prefs?.autoplanLastRunDate === todayDate) {
     return {
       userId,
       pickedTodoIds: [],
@@ -345,27 +364,43 @@ export async function runAutoplanForUser(
     .where(eq(schema.todos.userId, userId))
 
   const currentEnergy = (prefs?.currentEnergy ?? null) as EnergyLevel | null
-  const { candidates, mandatory } = selectCandidates(todos, currentEnergy, todayDate, timezone)
+  // Autoplan replaces Today, so what's pinned now (yesterday's plan) is fair game.
+  const { candidates, mandatory } = selectCandidates(todos, currentEnergy, todayDate, timezone, { includePinned: true })
+  // Due chores are added regardless; Claude sees them as already on Today, not as options.
+  const mandatoryIds = new Set(mandatory.map((t) => t.id))
+  const choices = candidates.filter((t) => !mandatoryIds.has(t.id))
+
+  const [profile, events] = await Promise.all([
+    loadPlanningProfile(userId),
+    loadDayEvents(userId, timezone, todayDate),
+  ])
 
   let pickedIds: string[]
   let source: 'ai' | 'heuristic'
+  const reasons: Record<string, string> = {}
 
   if (candidates.length === 0) {
     // Nothing eligible — clear today and bail.
     pickedIds = []
     source = 'heuristic'
   } else {
-    const aiPicks = await rankWithAI(candidates, currentEnergy, { userId, timezone: timezone })
+    const aiPicks = await rankWithAI(
+      choices,
+      { todayDate, timezone, currentEnergy, profile, events, mandatory },
+      userId,
+    )
     if (aiPicks && aiPicks.length >= 1) {
-      pickedIds = aiPicks
+      pickedIds = aiPicks.map((p) => p.id)
+      for (const p of aiPicks) if (p.reason) reasons[p.id] = p.reason
       source = 'ai'
     } else {
       // Heuristic fallback: take top-N (clamped 3..5) from the scored pool.
+      // Carried-over picks lead the pool, so they come first here too.
       const targetCount = Math.min(
-        Math.max(TARGET_COUNT_MIN, Math.min(candidates.length, TARGET_COUNT_MAX)),
-        candidates.length,
+        Math.max(TARGET_COUNT_MIN, Math.min(choices.length, TARGET_COUNT_MAX)),
+        choices.length,
       )
-      pickedIds = candidates.slice(0, targetCount).map((c) => c.id)
+      pickedIds = choices.slice(0, targetCount).map((c) => c.id)
       source = 'heuristic'
     }
   }
@@ -380,6 +415,24 @@ export async function runAutoplanForUser(
     const alreadyPicked = new Set(pickedIds)
     const additions = mandatory.map((t) => t.id).filter((id) => !alreadyPicked.has(id))
     pickedIds = [...additions, ...pickedIds]
+    for (const t of mandatory) reasons[t.id] ??= mandatoryReason(t, timezone, todayDate)
+  }
+
+  if (opts.dryRun) {
+    const titles = new Map(todos.map((t) => [t.id, t.title]))
+    return {
+      userId,
+      pickedTodoIds: pickedIds,
+      source,
+      candidateCount: candidates.length,
+      todayDate,
+      reasons,
+      dryRun: {
+        picks: pickedIds.map((id) => ({ id, title: titles.get(id) ?? '', reason: reasons[id] ?? '' })),
+        profileChars: profile?.length ?? 0,
+        events: events.map((e) => formatEvent(e, timezone)),
+      },
+    }
   }
 
   // --- Replace Today ---
@@ -402,10 +455,10 @@ export async function runAutoplanForUser(
     // Mirror the choice into today_sets (Today view also reads from there).
     await db
       .insert(schema.todaySets)
-      .values({ userId, date: todayDate, todoIds: pickedIds })
+      .values({ userId, date: todayDate, todoIds: pickedIds, reasons })
       .onConflictDoUpdate({
         target: [schema.todaySets.userId, schema.todaySets.date],
-        set: { todoIds: pickedIds },
+        set: { todoIds: pickedIds, reasons },
       })
   }
 
@@ -427,6 +480,7 @@ export async function runAutoplanForUser(
     source,
     candidateCount: candidates.length,
     todayDate,
+    reasons,
   }
 }
 
@@ -484,7 +538,7 @@ export async function generateTodaySet(
  * doesn't abort the whole batch.
  */
 export async function runAutoplanForAllOptedIn(
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; dryRun?: boolean } = {},
 ): Promise<(AutoplanResult | { userId: string; error: string })[]> {
   const optedIn = await db
     .select({

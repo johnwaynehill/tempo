@@ -16,9 +16,11 @@ interface TodoItemProps {
   /** When provided, the row offers a play button that starts the timer on this todo. */
   onStart?: (id: string) => void
   showEnergy?: boolean
+  /** Why autoplan put this on Today, shown under the title. */
+  reason?: string
 }
 
-export function TodoItem({ todo, onComplete, onDefer: _onDefer, onStart, showEnergy = true }: TodoItemProps) {
+export function TodoItem({ todo, onComplete, onDefer: _onDefer, onStart, showEnergy = true, reason }: TodoItemProps) {
   const [completing, setCompleting] = useState(false)
   const [sparklePos, setSparklePos] = useState<{ x: number; y: number } | null>(null)
   const { notes } = useNotes()
@@ -59,6 +61,9 @@ export function TodoItem({ todo, onComplete, onDefer: _onDefer, onStart, showEne
               }`}>
                 {todo.title}
               </p>
+              {reason && (
+                <p className="text-[13px] leading-snug text-on-surface-variant mt-0.5">{reason}</p>
+              )}
 
               {/* Metadata chips */}
               <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">

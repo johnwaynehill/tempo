@@ -184,6 +184,9 @@ export const todaySets = pgTable('today_sets', {
   userId: text('user_id').notNull(),
   date: date('date').notNull(),
   todoIds: uuid('todo_ids').array().notNull().default([]),
+  // Autoplan's one-line "why this" per pick, keyed by todo id. Null when the
+  // set came from the heuristic or the user. Docs/SmarterAutoplan.md.
+  reasons: jsonb('reasons').$type<Record<string, string>>(),
 }, (table) => [
   primaryKey({ columns: [table.userId, table.date] }),
 ])

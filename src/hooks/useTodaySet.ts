@@ -16,6 +16,8 @@ interface UseTodaySetResult {
   loading: boolean
   /** Remove a todo from the daily set (dismiss without replacing) */
   dismissFromSet: (todoId: string) => void
+  /** Autoplan's reason for each pick, by todo id (empty when it didn't plan today) */
+  reasons: Record<string, string>
 }
 
 export function useTodaySet(
@@ -31,7 +33,12 @@ export function useTodaySet(
     queryKey: ['today-set', user?.uid, todayStr],
     queryFn: async () => {
       const result = await api.todaySet.get(todayStr)
-      return { date: result.date, todo_ids: result.todoIds ?? [], exists: result.exists !== false } as TodaySet
+      return {
+        date: result.date,
+        todo_ids: result.todoIds ?? [],
+        reasons: result.reasons ?? undefined,
+        exists: result.exists !== false,
+      } as TodaySet
     },
     enabled: !!user,
     staleTime: 60_000,
@@ -77,7 +84,14 @@ export function useTodaySet(
         return t.status === 'today_pinned' || t.status === 'backlog'
       })
 
-    return [...pinned, ...setTodos]
+    // Pinned todos follow the set's order (autoplan orders picks the way they'd
+    // best be done); any pinned by hand since then go after them.
+    const order = new Map(todaySet.todo_ids.map((id, i) => [id, i]))
+    const orderedPinned = [...pinned].sort(
+      (a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity),
+    )
+
+    return [...orderedPinned, ...setTodos]
   }, [todaySet, todayStr, todos, pinned])
 
   const dismissFromSet = useCallback((todoId: string) => {
@@ -88,5 +102,10 @@ export function useTodaySet(
     })
   }, [user, todaySet, qc])
 
-  return { todayTodos, loading, dismissFromSet }
+  const reasons = useMemo(
+    () => (todaySet?.date === todayStr ? todaySet.reasons ?? {} : {}),
+    [todaySet, todayStr],
+  )
+
+  return { todayTodos, loading, dismissFromSet, reasons }
 }

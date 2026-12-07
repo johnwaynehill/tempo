@@ -36,14 +36,18 @@ function requireAutoplanSecret(req: Request, res: Response, next: NextFunction) 
  * Optional body params:
  *   { userId?: string }   — run only for a single user (testing)
  *   { force?: boolean }   — bypass the per-day idempotency check
+ *   { dryRun?: boolean }  — pick and explain, but change nothing (implies force)
  *
- * Or query param `?force=1` for the same effect.
+ * Or query params `?force=1` / `?dryRun=1` for the same effect.
  *
  * Returns a JSON summary of what happened per user. Errors on individual
  * users do NOT abort the batch.
  */
 router.post('/', requireAutoplanSecret, async (req: Request, res: Response) => {
   const force = req.query.force === '1' || req.body?.force === true
+  // Dry run: return picks, reasons and the day context without touching Today
+  // or the run date. For tuning the Planning profile.
+  const dryRun = req.query.dryRun === '1' || req.body?.dryRun === true
   const targetUserId = typeof req.body?.userId === 'string' ? req.body.userId : null
 
   try {
@@ -53,12 +57,12 @@ router.post('/', requireAutoplanSecret, async (req: Request, res: Response) => {
       const tz = typeof req.body?.timezone === 'string'
         ? req.body.timezone
         : 'America/Los_Angeles'
-      const result = await runAutoplanForUser(targetUserId, tz, { force })
+      const result = await runAutoplanForUser(targetUserId, tz, { force, dryRun })
       res.json({ ok: true, count: 1, results: [result] })
       return
     }
 
-    const results = await runAutoplanForAllOptedIn({ force })
+    const results = await runAutoplanForAllOptedIn({ force, dryRun })
     res.json({ ok: true, count: results.length, results })
   } catch (err) {
     console.error('[autoplan] batch failed:', err)

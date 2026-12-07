@@ -22,7 +22,7 @@ export function TodayPage() {
   const navigate = useNavigate()
   const { todos, pinned, done, completeTodo, deferTodo, dismissFromToday, loading: todosLoading } = useTodos()
   const { preferences } = usePreferences()
-  const { todayTodos, loading: setLoading, dismissFromSet } = useTodaySet(todos, pinned)
+  const { todayTodos, loading: setLoading, dismissFromSet, reasons } = useTodaySet(todos, pinned)
   const { message: toastMessage, trigger: triggerToast, dismiss: dismissToast } = useCompletionToast()
   const { currentStreak, hasCompletedToday } = useStreak(todos)
   const { latestMood } = useMood()
@@ -172,6 +172,7 @@ export function TodayPage() {
               <TodoItem
                 key={todo.id}
                 todo={todo}
+                reason={reasons[todo.id]}
                 onStart={timer.start}
                 onComplete={(id) => {
                   completeTodo(id)
