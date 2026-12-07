@@ -12,7 +12,7 @@ export interface SmartSuggestions {
   dueDate?: string
 }
 
-export const SMART_CAPTURE_MODEL = 'claude-sonnet-5'
+export const SMART_CAPTURE_MODEL = 'claude-sonnet-5-5'
 export const SMART_CAPTURE_MIN_CHARS = 5
 
 export function smartCaptureSystemPrompt(today: string, projectNames: string[]): string {
