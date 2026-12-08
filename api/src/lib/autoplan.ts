@@ -27,12 +27,14 @@ import {
   validatePicks,
   type AutoplanPick,
 } from './autoplan-context.js'
+import { carryStreaks, loadRecentTodaySets, summarizeHistory } from './autoplan-history.js'
 
 // --- Tunables ---
 
 const TARGET_COUNT_MIN = 3
 const TARGET_COUNT_MAX = 5
 const CANDIDATE_POOL_SIZE = 25          // top-N heuristic candidates fed to the AI
+const SKIP_REST_DAYS = 3                // taken off Today: left out of the pool this many days
 const ANTHROPIC_MODEL = 'claude-sonnet-5-5'
 // Effort `medium` on a 25-todo pool with a profile can take a while; the cron has no deadline.
 const ANTHROPIC_TIMEOUT_MS = 90_000
@@ -142,9 +144,9 @@ interface CandidateSelection {
   /**
    * DUE_DATE_GATED_PROJECTS todos that are due today or already overdue.
    * Always a subset of `eligible` (computed before the top-N truncation, so it
-   * can never be dropped by the pool-size cap) — the caller adds these to the
-   * final picks unconditionally, not just as candidates the AI/heuristic may
-   * or may not choose. Due (or late) is a commitment, not a suggestion.
+   * can never be dropped by the pool-size cap). Claude weighs them like any
+   * other candidate; the heuristic fallback and `generateTodaySet` add them
+   * unconditionally.
    */
   mandatory: TodoRow[]
 }
@@ -172,13 +174,14 @@ function selectCandidates(
   opts: { includePinned?: boolean } = {},
 ): CandidateSelection {
   const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
 
   const eligible = todos.filter((t) => {
     if (t.status === 'done' || t.status === 'inbox') return false
     if (t.status === 'today_pinned' && !opts.includePinned) return false
     if (t.status === 'deferred' && t.deferUntil && t.deferUntil > now) return false
-    if (t.dismissedFromToday && t.dismissedFromToday >= today) return false
+    // Taken off Today in the last 3 days: let it rest rather than offer it straight back.
+    if (t.dismissedFromToday
+      && daysBetween(localDateString(t.dismissedFromToday, timezone), todayDateStr) < SKIP_REST_DAYS) return false
 
     if (isDueDateGatedProject(t.project)) {
       if (!t.dueDate) return false
@@ -218,6 +221,9 @@ interface DayContext {
   currentEnergy: EnergyLevel | null
   profile: string | null
   events: Awaited<ReturnType<typeof loadDayEvents>>
+  /** Phase 2 facts block, from past Today sets and finished todos. */
+  history: string[]
+  carryStreaks: Map<string, number>
 }
 
 /**
@@ -317,6 +323,7 @@ export interface AutoplanResult {
     picks: { id: string; title: string; reason: string }[]
     profileChars: number
     events: string[]
+    history: string[]
   }
 }
 
@@ -371,10 +378,13 @@ export async function runAutoplanForUser(
   const choices = candidates.filter((t) => !mandatoryIds.has(t.id))
   const aiChoices = [...mandatory, ...choices]
 
-  const [profile, events] = await Promise.all([
+  const [profile, events, pastSets] = await Promise.all([
     loadPlanningProfile(userId),
     loadDayEvents(userId, timezone, todayDate),
+    loadRecentTodaySets(userId, todayDate),
   ])
+  const history = summarizeHistory({ todos, sets: pastSets, timezone, todayDate })
+  const streaks = carryStreaks(new Map(todos.map((t) => [t.id, t])), pastSets, timezone, todayDate)
 
   let pickedIds: string[]
   let source: 'ai' | 'heuristic'
@@ -387,7 +397,7 @@ export async function runAutoplanForUser(
   } else {
     const aiPicks = await rankWithAI(
       aiChoices,
-      { todayDate, timezone, currentEnergy, profile, events },
+      { todayDate, timezone, currentEnergy, profile, events, history, carryStreaks: streaks },
       userId,
     )
     if (aiPicks && aiPicks.length >= 1) {
@@ -429,6 +439,7 @@ export async function runAutoplanForUser(
         picks: pickedIds.map((id) => ({ id, title: titles.get(id) ?? '', reason: reasons[id] ?? '' })),
         profileChars: profile?.length ?? 0,
         events: events.map((e) => formatEvent(e, timezone)),
+        history,
       },
     }
   }

@@ -1,0 +1,215 @@
+/**
+ * Phase 2 of the smarter autoplan (Docs/SmarterAutoplan.md): what the person's
+ * own history says about how much they get done, when, and how long things
+ * really take. Everything is worked out from data Tempo already keeps: past
+ * Today sets (`today_sets`, one row per day) and the todos themselves
+ * (`completed_at`, `estimated_minutes`, `actual_minutes`). No new tables.
+ *
+ * The loader is the only database read; the rest is pure, so it can be tested
+ * without a database.
+ */
+
+import { and, eq, gte, lt } from 'drizzle-orm'
+import { db, schema } from '../db/index.js'
+import { localDateString } from './autoplan-context.js'
+
+type TodoRow = typeof schema.todos.$inferSelect
+export type TodaySetRow = Pick<typeof schema.todaySets.$inferSelect, 'date' | 'todoIds'>
+
+/** How far back follow-through and estimates look. */
+export const HISTORY_DAYS = 90
+/** How far back the per-weekday pace looks: recent, so a new routine shows up fast. */
+export const PACE_DAYS = 28
+/** A group (a project, a size…) needs this many picks before it's worth a line. */
+const MIN_GROUP = 5
+/** Timed todos needed before estimate calibration is worth a line. */
+const MIN_TIMED = 5
+/** Projects listed in follow-through, most-picked first. */
+const MAX_PROJECTS = 6
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+/** Short weekday names, Monday first, for lines that list the week. */
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0].map((d) => WEEKDAYS[d].slice(0, 3))
+
+// --- Loader ---
+
+/** Today sets from the `HISTORY_DAYS` days before `todayDate`, oldest first. */
+export async function loadRecentTodaySets(userId: string, todayDate: string): Promise<TodaySetRow[]> {
+  return db
+    .select({ date: schema.todaySets.date, todoIds: schema.todaySets.todoIds })
+    .from(schema.todaySets)
+    .where(and(
+      eq(schema.todaySets.userId, userId),
+      gte(schema.todaySets.date, addDays(todayDate, -HISTORY_DAYS)),
+      lt(schema.todaySets.date, todayDate),
+    ))
+    .orderBy(schema.todaySets.date)
+}
+
+// --- Pure helpers ---
+
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
+}
+
+function weekdayOf(date: string): number {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+}
+
+function localHour(date: Date, timezone: string): number {
+  const h = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', hour12: false }).format(date)
+  return Number(h) % 24
+}
+
+function median(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(s.length / 2)
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
+}
+
+const pct = (done: number, total: number) => `${Math.round((done / total) * 100)}%`
+const oneDecimal = (n: number) => (Math.round(n * 10) / 10).toString()
+
+interface PastPick { todo: TodoRow; date: string; done: boolean }
+
+/**
+ * Every past pick with whether it was finished the same local day. Picks of
+ * deleted todos, or of todos already finished before that day, are skipped.
+ */
+function pastPicks(todos: Map<string, TodoRow>, sets: TodaySetRow[], timezone: string): PastPick[] {
+  const picks: PastPick[] = []
+  for (const set of sets) {
+    for (const id of set.todoIds) {
+      const todo = todos.get(id)
+      if (!todo) continue
+      const doneDate = todo.completedAt ? localDateString(todo.completedAt, timezone) : null
+      if (doneDate && doneDate < set.date) continue
+      picks.push({ todo, date: set.date, done: doneDate === set.date })
+    }
+  }
+  return picks
+}
+
+function groupLine(
+  label: string,
+  picks: PastPick[],
+  key: (p: PastPick) => string | null,
+  opts: { limit?: number; order?: string[] } = {},
+): string | null {
+  const groups = new Map<string, { done: number; total: number }>()
+  for (const p of picks) {
+    const k = key(p)
+    if (!k) continue
+    const g = groups.get(k) ?? { done: 0, total: 0 }
+    g.total++
+    if (p.done) g.done++
+    groups.set(k, g)
+  }
+  const parts = [...groups.entries()]
+    .filter(([, g]) => g.total >= MIN_GROUP)
+    .sort((a, b) => opts.order
+      ? opts.order.indexOf(a[0]) - opts.order.indexOf(b[0])
+      : b[1].total - a[1].total)
+    .slice(0, opts.limit ?? Infinity)
+    .map(([k, g]) => `${k} ${pct(g.done, g.total)} of ${g.total}`)
+  return parts.length > 0 ? `- ${label}: ${parts.join(', ')}.` : null
+}
+
+/**
+ * For each todo, how many days running (ending yesterday) it was on Today
+ * without being finished that day. A day with no Today set breaks the run.
+ */
+export function carryStreaks(
+  todos: Map<string, TodoRow>,
+  sets: TodaySetRow[],
+  timezone: string,
+  todayDate: string,
+): Map<string, number> {
+  const byDate = new Map(sets.map((s) => [s.date, new Set(s.todoIds)]))
+  const streaks = new Map<string, number>()
+  const yesterday = byDate.get(addDays(todayDate, -1))
+  if (!yesterday) return streaks
+  for (const id of yesterday) {
+    const todo = todos.get(id)
+    if (!todo) continue
+    const doneDate = todo.completedAt ? localDateString(todo.completedAt, timezone) : null
+    let n = 0
+    for (let day = addDays(todayDate, -1); ; day = addDays(day, -1)) {
+      if (!byDate.get(day)?.has(id) || doneDate === day) break
+      n++
+    }
+    if (n > 0) streaks.set(id, n)
+  }
+  return streaks
+}
+
+/**
+ * The facts block for the prompt: a few short lines, each left out when
+ * there's too little data behind it. Empty when there's no history yet.
+ */
+export function summarizeHistory(input: {
+  todos: TodoRow[]
+  sets: TodaySetRow[]
+  timezone: string
+  todayDate: string
+}): string[] {
+  const { todos, sets, timezone, todayDate } = input
+  const byId = new Map(todos.map((t) => [t.id, t]))
+  const lines: string[] = []
+
+  // How much of Today gets done, and what kind of pick gets done.
+  const picks = pastPicks(byId, sets, timezone)
+  if (picks.length >= MIN_GROUP) {
+    const done = picks.filter((p) => p.done).length
+    lines.push(`- Over ${sets.length} days with a Today list, they finished ${done} of ${picks.length} picks the same day (${pct(done, picks.length)}), about ${oneDecimal(done / sets.length)} a day.`)
+    const groupLines = [
+      groupLine('Finished the same day, by weekday', picks, (p) => WEEKDAYS[weekdayOf(p.date)].slice(0, 3), { order: WEEK_ORDER }),
+      groupLine('By size', picks, (p) => p.todo.size),
+      groupLine('By energy', picks, (p) => p.todo.energyLevel),
+      groupLine('By project', picks, (p) => p.todo.project, { limit: MAX_PROJECTS }),
+    ]
+    for (const l of groupLines) if (l) lines.push(l)
+  }
+
+  // Everything finished recently, Today or not: the real pace, and when.
+  const paceStart = addDays(todayDate, -PACE_DAYS)
+  const recent = todos.filter((t) => {
+    if (!t.completedAt) return false
+    const d = localDateString(t.completedAt, timezone)
+    return d >= paceStart && d < todayDate
+  })
+  if (recent.length >= MIN_GROUP) {
+    const perWeekday = new Array(7).fill(0)
+    const byTime = { morning: 0, afternoon: 0, evening: 0, 'late night': 0 }
+    for (const t of recent) {
+      perWeekday[weekdayOf(localDateString(t.completedAt!, timezone))]++
+      const h = localHour(t.completedAt!, timezone)
+      if (h >= 5 && h < 12) byTime.morning++
+      else if (h >= 12 && h < 17) byTime.afternoon++
+      else if (h >= 17 && h < 22) byTime.evening++
+      else byTime['late night']++
+    }
+    const weeks = PACE_DAYS / 7
+    const days = [1, 2, 3, 4, 5, 6, 0].map((d) => `${WEEK_ORDER[(d + 6) % 7]} ${oneDecimal(perWeekday[d] / weeks)}`)
+    lines.push(`- Last ${PACE_DAYS} days, todos finished per day on average: ${days.join(', ')}.`)
+    const times = Object.entries(byTime)
+      .filter(([, n]) => n > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, n]) => `${k} ${pct(n, recent.length)}`)
+    lines.push(`- When they finish things: ${times.join(', ')}.`)
+  }
+
+  // How long things really take against the estimate.
+  const historyStart = addDays(todayDate, -HISTORY_DAYS)
+  const timed = todos.filter((t) =>
+    t.completedAt && t.estimatedMinutes && t.actualMinutes
+    && localDateString(t.completedAt, timezone) >= historyStart)
+  if (timed.length >= MIN_TIMED) {
+    const ratio = median(timed.map((t) => t.actualMinutes! / t.estimatedMinutes!))
+    lines.push(`- Timed todos took ${oneDecimal(ratio)}× their estimate (median of ${timed.length}).`)
+  }
+
+  return lines
+}
