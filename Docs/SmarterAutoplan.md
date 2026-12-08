@@ -88,16 +88,29 @@ day context it used, without touching Today or the run date. For tuning the prof
 
 Migration: `Docs/migrations/2026-12-07-today-set-reasons.sql`, applied before the API deploy.
 
-## Phase 2: learn from history
+## Phase 2: learn from history (built)
 
-Computed server-side from the last 90 days and passed to Claude as a short facts block:
+`api/src/lib/autoplan-history.ts` works out a short facts block from data Tempo already
+keeps, with no new tables: past Today sets (`today_sets`, one row per day) and the todos
+(`completed_at`, `estimated_minutes`, `actual_minutes`). The prompt gets it as "What their
+history shows", and a dry run returns it as `dryRun.history`.
 
-- Completion by project, size and energy: how many picked, how many done.
-- Done by weekday and by hour (from `completed_at`), to find when things actually happen.
-- Estimate calibration: median actual ÷ estimate where both exist.
-- Carry-overs: todos on Today 3+ days without being done. Claude either picks a smaller
-  first step (suggesting a breakdown in the reason) or rests it.
-- Skips: anything dismissed from Today in the last 3 days is left out of the pool.
+- **Follow-through on Today** (last 90 days): of the todos on each day's Today, how many
+  were finished that same local day, overall and by weekday, size, energy and project
+  (top 6). A group needs 5 picks to get a line.
+- **Pace** (last 28 days, so a new routine like the new job shows up quickly): todos
+  finished per day for each weekday, and the share finished in the morning, afternoon,
+  evening and late night.
+- **Estimate calibration** (last 90 days): median actual ÷ estimate over timed todos,
+  once there are 5. Claude is told to scale estimates by it when adding up time.
+- **Carry-overs:** each candidate shows "on Today N days running, not done" (a day with
+  no Today set breaks the run). At 3 or more days Claude either leaves it out or picks it
+  with a smaller first step named in its reason.
+- **Skips:** a todo taken off Today is left out of the pool for 3 days, not just that day.
+
+Lines with too little data behind them are left out; with no history the prompt says
+"not enough history yet". Past Today sets only record what was on Today, so picks the
+user added by hand later in the day count only if the web app saved them to the set.
 
 ## Phase 3: steadier day to day
 

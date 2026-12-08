@@ -111,7 +111,7 @@ function dueText(dueDate: Date, timezone: string, todayDate: string): string {
 }
 
 /** One line per todo: everything Claude needs to judge it, nothing it doesn't. */
-export function serializeTodo(t: TodoRow, timezone: string, todayDate: string): string {
+export function serializeTodo(t: TodoRow, timezone: string, todayDate: string, carryStreak = 0): string {
   const parts = [`id:${t.id}`, `"${t.title}"`]
   if (t.project) parts.push(`project:${t.project}`)
   if (t.size) parts.push(`size:${t.size}`)
@@ -120,7 +120,8 @@ export function serializeTodo(t: TodoRow, timezone: string, todayDate: string): 
   if (t.estimatedMinutes) parts.push(`est:${t.estimatedMinutes}min`)
   if (t.dueDate) parts.push(dueText(t.dueDate, timezone, todayDate))
   if (t.supports) parts.push(`supports:"${t.supports}"`)
-  if (t.status === 'today_pinned') parts.push('on Today yesterday, not done')
+  if (carryStreak >= 2) parts.push(`on Today ${carryStreak} days running, not done`)
+  else if (carryStreak === 1 || t.status === 'today_pinned') parts.push('on Today yesterday, not done')
   const ageDays = daysBetween(localDateString(t.createdAt, timezone), todayDate)
   parts.push(ageDays <= 0 ? 'added today' : `added ${ageDays}d ago`)
   const description = t.description?.replace(/\s+/g, ' ').trim()
@@ -143,6 +144,8 @@ export function mandatoryReason(t: TodoRow, timezone: string, todayDate: string)
 // --- Prompt ---
 
 export const MAX_PICKS = 5
+/** On Today this many days running without being done counts as stuck. */
+export const STUCK_STREAK = 3
 
 const RULES = `You plan one person's Today in Tempo, a task app built for ADHD. Each morning you choose which of their todos go on Today.
 
@@ -152,6 +155,8 @@ How to choose:
 - Chore-project todos that are due or overdue need doing soon, but you decide when. Take one when the day has room; leave it for a lighter day when it doesn't. The longer one is overdue, the stronger its case.
 - Follow the profile: its schedule, goals, focus times, ADHD notes and anything it says never to put on Today. Where it says nothing, weigh due dates, impact, and starting with a quick win.
 - Make the set doable together: not all large, not all tiny, in the order they'd best be done.
+- Use their history. It shows what they really finish, on which days, and how long things really take. Where it disagrees with impact scores or estimates, trust the history: scale estimates by their calibration when adding up time, and lean towards the kinds of todos they actually finish on this weekday.
+- A todo on Today ${STUCK_STREAK} or more days running without being done is stuck. Either leave it out for now, or pick it and name a smaller first step in its reason.
 - Pick between 1 and ${MAX_PICKS} todos, only from the candidate list, by id.
 
 For each pick, write a reason: one sentence under 15 words, to them ("you"), saying why it belongs on today. Plain and warm. State facts, never pressure or guilt. No exclamation marks.`
@@ -170,6 +175,8 @@ export function buildUserMessage(input: {
   currentEnergy: string | null
   events: Pick<EventRow, 'allDay' | 'startTime' | 'endTime' | 'title'>[]
   candidates: TodoRow[]
+  history: string[]
+  carryStreaks: Map<string, number>
 }): string {
   const { todayDate, timezone } = input
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long' })
@@ -181,8 +188,11 @@ export function buildUserMessage(input: {
     'Their calendar today (personal calendars only; the work calendar is not connected):',
     ...(input.events.length > 0 ? input.events.map((e) => formatEvent(e, timezone)) : ['- nothing scheduled']),
     '',
+    "What their history shows (from Tempo's own records):",
+    ...(input.history.length > 0 ? input.history : ['- not enough history yet']),
+    '',
     'Candidates:',
-    ...input.candidates.map((t) => `- ${serializeTodo(t, timezone, todayDate)}`),
+    ...input.candidates.map((t) => `- ${serializeTodo(t, timezone, todayDate, input.carryStreaks.get(t.id))}`),
   ]
   return lines.join('\n')
 }
