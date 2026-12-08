@@ -1,4 +1,7 @@
 import { useState, useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '@/lib/api'
+import { useAuth } from '@/context/AuthContext'
 import { useTodos } from '@/hooks/useTodos'
 import { useInsightsData } from '@/hooks/useInsightsData'
 import { useWeeklyReview } from '@/hooks/useWeeklyReview'
@@ -38,6 +41,17 @@ export function WeeklyReviewPage() {
   const range = useMemo(() => ({ start: weekStart, end: weekEnd }), [weekStart, weekEnd])
   const data = useInsightsData(done, range)
   const { review, saveReflection } = useWeeklyReview(weekId)
+
+  // What autoplan has learned from the history it plans with. It's "as of
+  // now", so only the current week shows it.
+  const { user } = useAuth()
+  const { data: autoplanInsights } = useQuery({
+    queryKey: ['autoplan-insights', user?.uid],
+    queryFn: () => api.autoplanInsights.get(),
+    enabled: !!user && isCurrentWeek,
+    staleTime: 5 * 60_000,
+  })
+  const learnedLines = isCurrentWeek ? autoplanInsights?.lines ?? [] : []
 
   // Build 7-day mini trend (Mon-Sun)
   const weekDays = useMemo(() => {
@@ -230,6 +244,27 @@ export function WeeklyReviewPage() {
             </section>
           )}
         </div>
+      )}
+
+      {/* What autoplan has learned (Docs/SmarterAutoplan.md, phase 3) */}
+      {learnedLines.length > 0 && (
+        <section className="mt-10">
+          <h2 className="font-display text-base font-semibold text-on-surface mb-3">
+            What autoplan has learned
+          </h2>
+          <div className="bg-surface-container-lowest rounded-xl p-5">
+            <ul className="space-y-2">
+              {learnedLines.map((line) => (
+                <li key={line} className="text-sm text-on-surface leading-relaxed tabular-nums">
+                  {line}
+                </li>
+              ))}
+            </ul>
+            <p className="text-[11px] text-on-surface-variant/60 mt-4">
+              From your past Today lists and finished todos. Autoplan uses these each morning when it plans Today.
+            </p>
+          </div>
+        </section>
       )}
 
       {/* Reflection */}

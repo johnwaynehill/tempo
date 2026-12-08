@@ -198,6 +198,11 @@ export const api = {
       method: 'POST', body: JSON.stringify({ date }),
     }),
   },
+  autoplanInsights: {
+    get: () => apiFetch<{ lines: string[] }>(
+      `/api/autoplan-insights?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`,
+    ),
+  },
   reviews: {
     list: () => apiFetch<Record<string, unknown>[]>('/api/reviews')
       .then(rows => rows.map(r => fromApi(r, TIMESTAMP_DATES))),

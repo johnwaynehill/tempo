@@ -428,6 +428,11 @@ Build (or rebuild) the day's suggestion set with the server-side scoring in `api
 
 **200 OK** — the stored row: `{ "userId", "date", "todoIds": [] }`.
 
+#### `GET /api/autoplan-insights?tz=America/Los_Angeles`
+What autoplan has learned from the user's history: the same facts it gives Claude each morning (follow-through on Today, pace by weekday, time of day, estimate calibration, goal balance). `tz` is optional and defaults to the autoplan timezone in preferences, then UTC. Needs `read`.
+
+**200 OK** — `{ "lines": ["Over 14 days with a Today list, 15 of 16 picks were finished the same day (94%), about 1.1 a day.", …] }`. Empty when there's too little history.
+
 ---
 
 ### Reviews
