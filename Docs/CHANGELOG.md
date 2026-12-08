@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-07
+- **Autoplan: Claude decides when due chores go on Today.** Due and overdue chores used to be added to every morning's plan whatever the day held, so on a busy day they crowded out everything else. They're now options Claude weighs against the day like any other todo, with a nudge that the longer one waits, the stronger its case. If Claude can't be reached, the fallback still adds them as before.
 - **Smarter autoplan, phase 1: it knows about you, your day, and says why.** The morning autoplan now reads a note titled **Planning profile** (work schedule, how much you can take on, focus times, how your ADHD shows up, goals, never-on-Today rules) and today's calendar, and picks 1 to 5 todos that fit the day instead of always 3 to 5. Each pick comes with a one-line reason shown under it on the web Today page, and Today lists picks in the order autoplan suggests. Plan and next phases: `Docs/SmarterAutoplan.md`.
   - **Yesterday's unfinished picks can come back.** Autoplan used to leave out everything still on Today when it ran, which in the morning is yesterday's plan, so unfinished picks could never carry over and each day started from scratch. They're now in the pool, marked as carried over.
   - **Richer candidates:** 25 instead of 12, each with its description, age, due date in days, `supports` and whether it was on Today yesterday. Due chores are listed as already on Today, so their time counts. Claude answers through structured output at `medium` effort with a 90 s timeout.
