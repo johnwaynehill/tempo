@@ -242,6 +242,12 @@ final class AppModel {
         TodayResolution.resolveTodayTodos(todaySet: todaySet, todos: todos, pinned: pinned, today: todayString)
     }
 
+    /// Autoplan's one-line "why" for a todo on today's set, as web Today shows it.
+    func todayReason(for id: UUID) -> String? {
+        guard let set = todaySet, set.date == todayString else { return nil }
+        return set.reason(for: id)
+    }
+
     /// Events starting on the same local day as now; all-day first, then by start time.
     var todayEvents: [CalendarEvent] {
         let now = Date()

@@ -6,6 +6,8 @@ struct TodoRow: View {
     let todo: Todo
     /// Inbox hides the energy chip, as `Inbox.tsx` does with `showEnergy={false}`.
     var showEnergy = true
+    /// Autoplan's one-line "why" under the title (Today only), as `TodoItem.tsx` shows it.
+    var reason: String? = nil
     /// Today's leading play affordance; nil hides it (other lists, or a timer already running).
     var onStart: (() -> Void)? = nil
     /// Today's trailing complete circle; nil hides it. Called ~700 ms after the tap, once the
@@ -101,6 +103,15 @@ struct TodoRow: View {
                 .foregroundStyle(Theme.onSurface)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if let reason {
+                Text(reason)
+                    .font(Theme.font(size: 13))
+                    .foregroundStyle(Theme.onSurfaceVariant)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, -Theme.grid / 2)
+            }
 
             if hasMetadata {
                 FlowLayout(spacing: 6) {
@@ -246,6 +257,11 @@ struct FlowLayout: Layout {
             energyLevel: .medium, dueDate: Date(), estimatedMinutes: 30
         ))
         TodoRow(todo: Todo(title: "Call the dentist"), onStart: {})
+        TodoRow(
+            todo: Todo(title: "Renew the car registration", size: .small),
+            reason: "Due Friday and it only takes ten minutes, so it fits before work.",
+            onStart: {}, onComplete: {}
+        )
     }
     .padding()
     .background(Theme.surface)

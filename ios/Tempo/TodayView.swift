@@ -194,6 +194,7 @@ private struct TodayContent: View {
                     NavigationLink(value: todo.id) {
                         TodoRow(
                             todo: todo,
+                            reason: model.todayReason(for: todo.id),
                             // Always offered: starting another task banks the one on the clock.
                             onStart: {
                                 timerStarts += 1

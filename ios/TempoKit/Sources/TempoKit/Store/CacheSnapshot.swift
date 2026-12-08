@@ -83,7 +83,11 @@ extension CacheSnapshot {
                 habits[i].updatedAt = now
             }
         case .setTodaySet(_, _, let date, let todoIds):
-            todaySets[date] = TodaySet(userId: preferences?.userId, date: date, todoIds: todoIds, exists: true)
+            // The server keeps the row's reasons when the ids change; so do we.
+            todaySets[date] = TodaySet(
+                userId: preferences?.userId, date: date, todoIds: todoIds, exists: true,
+                reasons: todaySets[date]?.reasons
+            )
         case .updatePreferences(_, _, let update):
             preferences = (preferences ?? UserPreferences()).applying(update)
         case .createHabit(_, _, let draft):

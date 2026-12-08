@@ -15,6 +15,7 @@ final class TodayViewModel {
 
     var todayTodos: [Todo] { model.todayTodos }
     var todayEvents: [CalendarEvent] { model.todayEvents }
+    func todayReason(for id: UUID) -> String? { model.todayReason(for: id) }
     var isLoading: Bool { model.isLoading }
     var hasLoaded: Bool { model.hasLoaded }
     var error: String? { model.error }
