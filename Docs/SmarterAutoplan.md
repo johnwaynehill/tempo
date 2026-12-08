@@ -81,7 +81,7 @@ on top of its picks. The non-AI Today set (`generateTodaySet`) is unchanged.
 (`{ [todoId]: reason }`) and shown under each pick on the web Today page. When the
 heuristic fallback forces chores in, they get a server-written reason ("Chore due
 today", "Chore, 2 days overdue").
-iOS shows them in a follow-up.
+The iOS Today list shows them the same way.
 
 **Dry run.** `POST /api/internal/autoplan?dryRun=1` returns the picks, reasons and the
 day context it used, without touching Today or the run date. For tuning the profile.

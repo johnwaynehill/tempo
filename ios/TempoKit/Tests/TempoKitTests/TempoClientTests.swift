@@ -152,6 +152,15 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         #expect(set.isGenerated == false)
         #expect(try last().request.url?.query == "date=2026-09-14")
         #expect(TodaySet(date: "2026-09-14").isGenerated == true)
+        #expect(set.reasons == nil)
+
+        // Autoplan's reasons decode, keyed by lowercase id; blank ones count as none.
+        respond(200, #"{"userId":"u","date":"2026-09-14","todoIds":["6f1c2a4e-3b7d-4e2a-9c1d-2f3e4a5b6c7d"],"reasons":{"6f1c2a4e-3b7d-4e2a-9c1d-2f3e4a5b6c7d":"Due today and small.","00000000-0000-0000-0000-000000000001":" "},"exists":true}"#)
+        let planned = try await client.todaySet(date: "2026-09-14")
+        #expect(planned.reason(for: UUID(uuidString: "6F1C2A4E-3B7D-4E2A-9C1D-2F3E4A5B6C7D")!) == "Due today and small.")
+        #expect(planned.reason(for: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!) == nil)
+        respond(200, #"{"userId":"u","date":"2026-09-14","todoIds":[],"reasons":null,"exists":true}"#)
+        #expect(try await client.todaySet(date: "2026-09-14").reasons == nil)
 
         respond(200, #"{"userId":"u","date":"2026-09-14","todoIds":["6f1c2a4e-3b7d-4e2a-9c1d-2f3e4a5b6c7d"]}"#)
         let generated = try await client.generateTodaySet(date: "2026-09-14")

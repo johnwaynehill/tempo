@@ -27,4 +27,17 @@ import Testing
         #expect(snapshot.todo(id: todo.id)?.status == .done)
         #expect(snapshot.habits.first?.completions["2026-10-15"] == nil)
     }
+
+    @Test func editingTodaysSetKeepsAutoplanReasons() {
+        let kept = UUID(), dropped = UUID()
+        var snapshot = CacheSnapshot.empty
+        snapshot.todaySets["2026-12-08"] = TodaySet(
+            date: "2026-12-08", todoIds: [kept, dropped],
+            reasons: [kept.uuidString.lowercased(): "Due today.", dropped.uuidString.lowercased(): "Quick win."]
+        )
+        snapshot.apply(.setTodaySet(date: "2026-12-08", todoIds: [kept]))
+        let set = snapshot.todaySets["2026-12-08"]
+        #expect(set?.todoIds == [kept])
+        #expect(set?.reason(for: kept) == "Due today.")
+    }
 }
