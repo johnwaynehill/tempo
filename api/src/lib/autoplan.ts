@@ -27,7 +27,7 @@ import {
   validatePicks,
   type AutoplanPick,
 } from './autoplan-context.js'
-import { carryStreaks, loadRecentTodaySets, summarizeHistory } from './autoplan-history.js'
+import { carryStreaks, loadRecentTodaySets, summarizeHistory, yesterdayPlan } from './autoplan-history.js'
 
 // --- Tunables ---
 
@@ -223,6 +223,7 @@ interface DayContext {
   events: Awaited<ReturnType<typeof loadDayEvents>>
   /** Phase 2 facts block, from past Today sets and finished todos. */
   history: string[]
+  yesterday: string[]
   carryStreaks: Map<string, number>
 }
 
@@ -324,6 +325,7 @@ export interface AutoplanResult {
     profileChars: number
     events: string[]
     history: string[]
+    yesterday: string[]
   }
 }
 
@@ -384,6 +386,7 @@ export async function runAutoplanForUser(
     loadRecentTodaySets(userId, todayDate),
   ])
   const history = summarizeHistory({ todos, sets: pastSets, timezone, todayDate })
+  const yesterday = yesterdayPlan(todos, pastSets, timezone, todayDate)
   const streaks = carryStreaks(new Map(todos.map((t) => [t.id, t])), pastSets, timezone, todayDate)
 
   let pickedIds: string[]
@@ -397,7 +400,7 @@ export async function runAutoplanForUser(
   } else {
     const aiPicks = await rankWithAI(
       aiChoices,
-      { todayDate, timezone, currentEnergy, profile, events, history, carryStreaks: streaks },
+      { todayDate, timezone, currentEnergy, profile, events, history, yesterday, carryStreaks: streaks },
       userId,
     )
     if (aiPicks && aiPicks.length >= 1) {
@@ -440,6 +443,7 @@ export async function runAutoplanForUser(
         profileChars: profile?.length ?? 0,
         events: events.map((e) => formatEvent(e, timezone)),
         history,
+        yesterday,
       },
     }
   }

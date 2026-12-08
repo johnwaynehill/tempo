@@ -155,6 +155,8 @@ How to choose:
 - Chore-project todos that are due or overdue need doing soon, but you decide when. Take one when the day has room; leave it for a lighter day when it doesn't. The longer one is overdue, the stronger its case.
 - Follow the profile: its schedule, goals, focus times, ADHD notes and anything it says never to put on Today. Where it says nothing, weigh due dates, impact, and starting with a quick win.
 - Make the set doable together: not all large, not all tiny, in the order they'd best be done.
+- Start from yesterday's plan, so today reads as a continuation. Keep yesterday's unfinished picks unless today can't hold them or they're stuck, then add to them. Don't swap in a fresh set for its own sake.
+- Over the week, spread picks across their goals (each todo's supports). A goal with open todos and no picks this week has a case today; one that had most of the week can rest.
 - Use their history. It shows what they really finish, on which days, and how long things really take. Where it disagrees with impact scores or estimates, trust the history: scale estimates by their calibration when adding up time, and lean towards the kinds of todos they actually finish on this weekday.
 - A todo on Today ${STUCK_STREAK} or more days running without being done is stuck. Either leave it out for now, or pick it and name a smaller first step in its reason.
 - Pick between 1 and ${MAX_PICKS} todos, only from the candidate list, by id.
@@ -176,6 +178,7 @@ export function buildUserMessage(input: {
   events: Pick<EventRow, 'allDay' | 'startTime' | 'endTime' | 'title'>[]
   candidates: TodoRow[]
   history: string[]
+  yesterday: string[]
   carryStreaks: Map<string, number>
 }): string {
   const { todayDate, timezone } = input
@@ -187,6 +190,9 @@ export function buildUserMessage(input: {
     '',
     'Their calendar today (personal calendars only; the work calendar is not connected):',
     ...(input.events.length > 0 ? input.events.map((e) => formatEvent(e, timezone)) : ['- nothing scheduled']),
+    '',
+    "Yesterday's Today list:",
+    ...(input.yesterday.length > 0 ? input.yesterday : ['- no list yesterday']),
     '',
     "What their history shows (from Tempo's own records):",
     ...(input.history.length > 0 ? input.history : ['- not enough history yet']),

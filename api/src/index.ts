@@ -23,6 +23,7 @@ import moodRouter from './routes/mood.js'
 import mcpOauthRouter from './routes/mcp-oauth.js'
 import authRouter from './routes/auth.js'
 import autoplanRouter from './routes/autoplan.js'
+import autoplanInsightsRouter from './routes/autoplan-insights.js'
 import googleCalendarRouter, { googleCalendarCallbackRouter } from './routes/google-calendar.js'
 import googleSyncRouter from './routes/google-sync.js'
 import pushRouter from './routes/push.js'
@@ -112,6 +113,7 @@ app.use('/api/events', requireMethodScope, eventsRouter)
 app.use('/api/preferences', requireMethodScope, preferencesRouter)
 app.use('/api/today-set', requireMethodScope, todaySetRouter)
 app.use('/api/reviews', requireMethodScope, reviewsRouter)
+app.use('/api/autoplan-insights', requireMethodScope, autoplanInsightsRouter)
 app.use('/api/conversations', requireMethodScope, conversationsRouter)
 app.use('/api/projects', requireMethodScope, projectsRouter)
 app.use('/api/playlists', requireMethodScope, playlistsRouter)

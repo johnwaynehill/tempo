@@ -112,11 +112,19 @@ Lines with too little data behind them are left out; with no history the prompt 
 "not enough history yet". Past Today sets only record what was on Today, so picks the
 user added by hand later in the day count only if the web app saved them to the set.
 
-## Phase 3: steadier day to day
+## Phase 3: steadier day to day (built)
 
-- Yesterday's unfinished picks are the starting point, so Today reads as a continuation.
-- Spread picks across `supports` goals over the week, so none is starved or crowded out.
-- Weekly Review gets a short "what autoplan learned" section, from the Phase 2 facts.
+- **Yesterday's plan is the starting point.** The prompt lists yesterday's Today, each
+  pick marked done or not done. Claude is told to keep yesterday's unfinished picks
+  unless today can't hold them or they're stuck, then add to them, and not to swap in a
+  fresh set for its own sake. Dry runs return it as `dryRun.yesterday`.
+- **Balance across goals.** A new history line counts the last 7 days' Today picks per
+  goal (each todo's `supports`, matched case-insensitively), done and not, and lists goals
+  with open todos and no picks as "none". Claude is told a starved goal has a case today
+  and one that had most of the week can rest. Only shown with two or more goals.
+- **Weekly Review: "What autoplan has learned".** `GET /api/autoplan-insights` returns the
+  history lines, and the current week's Review page shows them above the reflection.
+  The lines are worded neutrally, so the same text works in the prompt and on the page.
 
 ## Open questions
 

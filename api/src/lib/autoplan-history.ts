@@ -24,6 +24,8 @@ export const PACE_DAYS = 28
 const MIN_GROUP = 5
 /** Timed todos needed before estimate calibration is worth a line. */
 const MIN_TIMED = 5
+/** How far back goal balance looks: one week, so it evens out week to week. */
+export const BALANCE_DAYS = 7
 /** Projects listed in follow-through, most-picked first. */
 const MAX_PROJECTS = 6
 
@@ -146,6 +148,52 @@ export function carryStreaks(
 }
 
 /**
+ * Yesterday's Today list, each pick marked done or not, so Claude can carry the
+ * plan on rather than start from scratch. Empty when there was no list yesterday.
+ */
+export function yesterdayPlan(todos: TodoRow[], sets: TodaySetRow[], timezone: string, todayDate: string): string[] {
+  const yesterday = addDays(todayDate, -1)
+  const set = sets.find((s) => s.date === yesterday)
+  if (!set) return []
+  const byId = new Map(todos.map((t) => [t.id, t]))
+  return pastPicks(byId, [set], timezone).map((p) => `- "${p.todo.title}": ${p.done ? 'done' : 'not done'}`)
+}
+
+/**
+ * How the last week's Today picks spread across the person's goals (each
+ * todo's `supports`), including goals with open todos that got no picks.
+ * Null with fewer than two goals, since there's nothing to balance.
+ */
+export function goalBalance(todos: TodoRow[], sets: TodaySetRow[], timezone: string, todayDate: string): string | null {
+  const goalOf = (t: TodoRow) => t.supports?.trim() || null
+  const goals = new Map<string, { name: string; picked: number; done: number }>()
+  const touch = (name: string) => {
+    const key = name.toLowerCase()
+    const g = goals.get(key) ?? { name, picked: 0, done: 0 }
+    goals.set(key, g)
+    return g
+  }
+  for (const t of todos) {
+    const goal = goalOf(t)
+    if (goal && t.status !== 'done') touch(goal)
+  }
+  const since = addDays(todayDate, -BALANCE_DAYS)
+  const byId = new Map(todos.map((t) => [t.id, t]))
+  for (const p of pastPicks(byId, sets.filter((s) => s.date >= since), timezone)) {
+    const goal = goalOf(p.todo)
+    if (!goal) continue
+    const g = touch(goal)
+    g.picked++
+    if (p.done) g.done++
+  }
+  if (goals.size < 2) return null
+  const parts = [...goals.values()]
+    .sort((a, b) => b.picked - a.picked || a.name.localeCompare(b.name))
+    .map((g) => g.picked === 0 ? `"${g.name}" none` : `"${g.name}" ${g.picked} (${g.done} done)`)
+  return `- Today picks by goal, last ${BALANCE_DAYS} days: ${parts.join(', ')}.`
+}
+
+/**
  * The facts block for the prompt: a few short lines, each left out when
  * there's too little data behind it. Empty when there's no history yet.
  */
@@ -163,7 +211,7 @@ export function summarizeHistory(input: {
   const picks = pastPicks(byId, sets, timezone)
   if (picks.length >= MIN_GROUP) {
     const done = picks.filter((p) => p.done).length
-    lines.push(`- Over ${sets.length} days with a Today list, they finished ${done} of ${picks.length} picks the same day (${pct(done, picks.length)}), about ${oneDecimal(done / sets.length)} a day.`)
+    lines.push(`- Over ${sets.length} days with a Today list, ${done} of ${picks.length} picks were finished the same day (${pct(done, picks.length)}), about ${oneDecimal(done / sets.length)} a day.`)
     const groupLines = [
       groupLine('Finished the same day, by weekday', picks, (p) => WEEKDAYS[weekdayOf(p.date)].slice(0, 3), { order: WEEK_ORDER }),
       groupLine('By size', picks, (p) => p.todo.size),
@@ -198,7 +246,7 @@ export function summarizeHistory(input: {
       .filter(([, n]) => n > 0)
       .sort((a, b) => b[1] - a[1])
       .map(([k, n]) => `${k} ${pct(n, recent.length)}`)
-    lines.push(`- When they finish things: ${times.join(', ')}.`)
+    lines.push(`- When things get finished: ${times.join(', ')}.`)
   }
 
   // How long things really take against the estimate.
@@ -210,6 +258,9 @@ export function summarizeHistory(input: {
     const ratio = median(timed.map((t) => t.actualMinutes! / t.estimatedMinutes!))
     lines.push(`- Timed todos took ${oneDecimal(ratio)}× their estimate (median of ${timed.length}).`)
   }
+
+  const balance = goalBalance(todos, sets, timezone, todayDate)
+  if (balance) lines.push(balance)
 
   return lines
 }
