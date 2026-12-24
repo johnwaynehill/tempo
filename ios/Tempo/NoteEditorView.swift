@@ -126,7 +126,10 @@ struct NoteEditorView: View {
                     .font(Theme.font(.body))
                     .foregroundStyle(Theme.onSurface)
                     .scrollContentBackground(.hidden)
-                    .frame(minHeight: 320)
+                    // Grow with the text so only the page scrolls, not the editor inside it.
+                    .scrollDisabled(true)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 320, alignment: .top)
                     .onChange(of: content) { _, _ in scheduleContentSave() }
             }
             .padding(.horizontal, Theme.grid * 2)
