@@ -61,6 +61,7 @@ Postgres on Railway. Schema in `api/src/db/schema.ts`. Tables:
 - `conversations` — AI chat history (display + API messages as JSONB)
 - `user_preferences` — energy level, theme, autoplan opt-in + timezone
 - `today_sets` — daily curated todo lists (max 5)
+- `today_removals` — todos taken off Today, one row per todo and day, for autoplan
 - `weekly_reviews` — reflection text
 - `api_keys` — SHA-256 hashed keys for MCP/external access
 

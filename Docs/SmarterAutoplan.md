@@ -108,7 +108,8 @@ history shows", and a dry run returns it as `dryRun.history`.
 - **Carry-overs:** each candidate shows "on Today N days running, not done" (a day with
   no Today set breaks the run). At 3 or more days Claude either leaves it out or picks it
   with a smaller first step named in its reason.
-- **Skips:** a todo taken off Today is left out of the pool for 3 days, not just that day.
+- **Skips:** a todo taken off Today is left out of the pool for a few days, not just that day
+  (3 days in this phase; phase 4 lengthens it).
 
 Lines with too little data behind them are left out; with no history the prompt says
 "not enough history yet". Past Today sets only record what was on Today, so picks the
@@ -127,6 +128,25 @@ user added by hand later in the day count only if the web app saved them to the 
 - **Weekly Review: "What autoplan has learned".** `GET /api/autoplan-insights` returns the
   history lines, and the current week's Review page shows them above the reflection.
   The lines are worded neutrally, so the same text works in the prompt and on the page.
+
+## Phase 4: remember what gets taken off Today (built)
+
+Taking a todo off Today only stamped `dismissed_from_today` and dropped it from the day's
+set. So autoplan's history never showed that a pick was turned down, and follow-through
+looked better than it was.
+
+- **`today_removals`**: one row per todo and local day, written by `PUT /api/todos/:id`
+  when a client sets `dismissedFromToday`. No client changes. Code in
+  `api/src/lib/today-removals.ts`.
+- **Longer rest each time** (removals in the last 90 days): 3 days, then 14, then 30. Due
+  today or within 2 days, it rests for that day only; overdue, at most 3 days. Pinning it
+  by hand ends the rest. Past-due chores still rest for that day only.
+- **Claude sees it.** Candidates show "taken off Today 2 times, last 4d ago", yesterday's
+  list says "taken off Today", and a history line names what was taken off in the last 28
+  days. Follow-through counts removals as picks that weren't finished.
+
+Migration: `Docs/migrations/2026-12-24-today-removals.sql`, applied before the API deploy.
+It seeds each todo's latest removal, the only one kept until now.
 
 ## Open questions
 

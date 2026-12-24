@@ -191,6 +191,17 @@ export const todaySets = pgTable('today_sets', {
   primaryKey({ columns: [table.userId, table.date] }),
 ])
 
+// One row per day a todo was taken off Today ("Not today"), kept so autoplan can
+// learn from it. `todos.dismissed_from_today` only holds the latest time, and the
+// todo is dropped from that day's set. Docs/SmarterAutoplan.md, phase 4.
+export const todayRemovals = pgTable('today_removals', {
+  userId: text('user_id').notNull(),
+  todoId: uuid('todo_id').notNull(),
+  date: date('date').notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.userId, table.todoId, table.date] }),
+])
+
 // --- Weekly Reviews ---
 
 export const weeklyReviews = pgTable('weekly_reviews', {

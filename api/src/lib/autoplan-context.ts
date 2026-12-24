@@ -111,7 +111,7 @@ function dueText(dueDate: Date, timezone: string, todayDate: string): string {
 }
 
 /** One line per todo: everything Claude needs to judge it, nothing it doesn't. */
-export function serializeTodo(t: TodoRow, timezone: string, todayDate: string, carryStreak = 0): string {
+export function serializeTodo(t: TodoRow, timezone: string, todayDate: string, carryStreak = 0, removedOn: string[] = []): string {
   const parts = [`id:${t.id}`, `"${t.title}"`]
   if (t.project) parts.push(`project:${t.project}`)
   if (t.size) parts.push(`size:${t.size}`)
@@ -122,6 +122,10 @@ export function serializeTodo(t: TodoRow, timezone: string, todayDate: string, c
   if (t.supports) parts.push(`supports:"${t.supports}"`)
   if (carryStreak >= 2) parts.push(`on Today ${carryStreak} days running, not done`)
   else if (carryStreak === 1 || t.status === 'today_pinned') parts.push('on Today yesterday, not done')
+  if (removedOn.length > 0) {
+    const ago = daysBetween(removedOn[removedOn.length - 1], todayDate)
+    parts.push(`taken off Today ${removedOn.length === 1 ? 'once' : `${removedOn.length} times`}, last ${ago}d ago`)
+  }
   const ageDays = daysBetween(localDateString(t.createdAt, timezone), todayDate)
   parts.push(ageDays <= 0 ? 'added today' : `added ${ageDays}d ago`)
   const description = t.description?.replace(/\s+/g, ' ').trim()
@@ -159,6 +163,7 @@ How to choose:
 - Over the week, spread picks across their goals (each todo's supports). A goal with open todos and no picks this week has a case today; one that had most of the week can rest.
 - Use their history. It shows what they really finish, on which days, and how long things really take. Where it disagrees with impact scores or estimates, trust the history: scale estimates by their calibration when adding up time, and lean towards the kinds of todos they actually finish on this weekday.
 - A todo on Today ${STUCK_STREAK} or more days running without being done is stuck. Either leave it out for now, or pick it and name a smaller first step in its reason.
+- A todo they took off Today is one they turned down. Bring it back only when something has changed, such as a due date getting close or an open day that suits it, and prefer something else if they've taken it off more than once.
 - Pick between 1 and ${MAX_PICKS} todos, only from the candidate list, by id.
 
 For each pick, write a reason: one sentence under 15 words, to them ("you"), saying why it belongs on today. Plain and warm. State facts, never pressure or guilt. No exclamation marks.`
@@ -180,11 +185,14 @@ export function buildUserMessage(input: {
   history: string[]
   yesterday: string[]
   carryStreaks: Map<string, number>
+  removals: Map<string, string[]>
   pastDueChores: TodoRow[]
 }): string {
   const { todayDate, timezone } = input
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long' })
     .format(new Date(`${todayDate}T12:00:00Z`))
+  const line = (t: TodoRow) =>
+    `- ${serializeTodo(t, timezone, todayDate, input.carryStreaks.get(t.id), input.removals.get(t.id))}`
   const lines = [
     `Today is ${weekday}, ${todayDate} (${timezone}).`,
     `Energy they last set: ${input.currentEnergy ?? 'not set'}.`,
@@ -200,11 +208,11 @@ export function buildUserMessage(input: {
     '',
     'Already on Today (past-due chores, always included):',
     ...(input.pastDueChores.length > 0
-      ? input.pastDueChores.map((t) => `- ${serializeTodo(t, timezone, todayDate, input.carryStreaks.get(t.id))}`)
+      ? input.pastDueChores.map(line)
       : ['- none']),
     '',
     'Candidates:',
-    ...input.candidates.map((t) => `- ${serializeTodo(t, timezone, todayDate, input.carryStreaks.get(t.id))}`),
+    ...input.candidates.map(line),
   ]
   return lines.join('\n')
 }
