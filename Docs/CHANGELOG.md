@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-24
+- **MCP: read a todo's description.** New `get_todo` tool returns one todo with its description and created date. Descriptions could be written through the MCP server but never read back.
 - **Autoplan remembers what you take off Today.** A todo you take off now rests longer each time: 3 days, then 2 weeks, then 30 days. If it's due today or within 2 days it can be back the next morning, an overdue one rests at most 3 days, and pinning it yourself ends the rest. Claude is told what you turned down, and those picks count as not finished in the history. Past-due chores keep their own rule.
   - **Migration:** `Docs/migrations/2026-12-24-today-removals.sql` adds `today_removals`. Apply it before deploying the API: without the table, the morning plan fails.
   - **Verified** against a throwaway local Postgres with a stubbed Claude reply, never prod: the rest lengths, the prompt and history lines, a replayed offline removal counting once, and the migration run twice. **Not verified:** a live Claude call with the new prompt.
