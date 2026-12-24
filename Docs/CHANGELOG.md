@@ -4,7 +4,8 @@
 - **Past-due chores always go on Today.** Since 2026-12-07 Claude could leave an overdue chore off the morning plan. Now any chore past its due date is added first, on top of Claude's picks, every morning until it's done, and Claude is told it's there so its time counts. Taking one off Today rests it for that day instead of 3. Chores due today are still Claude's call, and chores never appear before their due date. No migration.
   - **Verified** against a throwaway local Postgres with a stubbed Claude reply, never prod: past-due chores were pinned whether or not Claude answered; upcoming, undated, done and removed-today chores stayed off. **Not verified:** a live Claude call with the new prompt.
 - **Focus mode: Done is centered.** Not now and Skip are now the same width on web and iOS, so Done sits right under the timer. On a 390px-wide screen it was 12px off.
-- **iOS: one scroll in the note editor.** The text box scrolled inside the page, which also scrolled. It now grows with the note and only the page scrolls. **Not verified** in the simulator or on a phone.
+- **iOS: one scroll in the note editor.** The text box scrolled inside the page, which also scrolled. It now grows with the note and only the page scrolls. Tapping the space below a short note still starts editing.
+  - **Verified** in the iPhone 17 Pro simulator (iOS 26.5) with a mock API: a 60-paragraph note scrolled as one page and the cursor stayed above the keyboard.
 
 ## 2026-12-07
 - **iOS: autoplan's reasons on Today.** Each pick on the iOS Today list now shows autoplan's one-line "why" under its title, as the web app does. Reasons come with the day's set from `GET /api/today-set`; they stay when you take a pick off Today or reorder the day on the phone, and only show for today's set.
