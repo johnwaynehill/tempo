@@ -151,6 +151,13 @@ interface CandidateSelection {
   mandatory: TodoRow[]
 }
 
+/** A `DUE_DATE_GATED_PROJECTS` todo whose due date was before today, in the user's timezone. */
+function isPastDueChore(t: TodoRow, todayDateStr: string, timezone: string): boolean {
+  return isDueDateGatedProject(t.project)
+    && t.dueDate != null
+    && daysBetween(todayDateStr, localDateString(t.dueDate, timezone)) < 0
+}
+
 /**
  * Pull eligible candidates from the user's todos. Mirrors the filter in
  * `suggestTodayTodos` on the frontend: skip done, today_pinned, inbox, and
@@ -180,8 +187,10 @@ function selectCandidates(
     if (t.status === 'today_pinned' && !opts.includePinned) return false
     if (t.status === 'deferred' && t.deferUntil && t.deferUntil > now) return false
     // Taken off Today in the last 3 days: let it rest rather than offer it straight back.
+    // A past-due chore only rests for the day, since it belongs on Today until it's done.
+    const restDays = isPastDueChore(t, todayDateStr, timezone) ? 1 : SKIP_REST_DAYS
     if (t.dismissedFromToday
-      && daysBetween(localDateString(t.dismissedFromToday, timezone), todayDateStr) < SKIP_REST_DAYS) return false
+      && daysBetween(localDateString(t.dismissedFromToday, timezone), todayDateStr) < restDays) return false
 
     if (isDueDateGatedProject(t.project)) {
       if (!t.dueDate) return false
@@ -225,6 +234,8 @@ interface DayContext {
   history: string[]
   yesterday: string[]
   carryStreaks: Map<string, number>
+  /** Past-due chores, on Today whatever Claude picks. */
+  pastDueChores: TodoRow[]
 }
 
 /**
@@ -374,11 +385,13 @@ export async function runAutoplanForUser(
   const currentEnergy = (prefs?.currentEnergy ?? null) as EnergyLevel | null
   // Autoplan replaces Today, so what's pinned now (yesterday's plan) is fair game.
   const { candidates, mandatory } = selectCandidates(todos, currentEnergy, todayDate, timezone, { includePinned: true })
-  // Claude decides whether a due or overdue chore fits today, so chores are
-  // ordinary options for it. Only the heuristic fallback forces them in.
+  // Past-due chores go on Today regardless, so Claude sees them as already there.
+  // It still decides whether a chore due today fits; the heuristic fallback adds those too.
+  const pastDueChores = mandatory.filter((t) => isPastDueChore(t, todayDate, timezone))
+  const dueTodayChores = mandatory.filter((t) => !isPastDueChore(t, todayDate, timezone))
   const mandatoryIds = new Set(mandatory.map((t) => t.id))
   const choices = candidates.filter((t) => !mandatoryIds.has(t.id))
-  const aiChoices = [...mandatory, ...choices]
+  const aiChoices = [...dueTodayChores, ...choices]
 
   const [profile, events, pastSets] = await Promise.all([
     loadPlanningProfile(userId),
@@ -400,7 +413,7 @@ export async function runAutoplanForUser(
   } else {
     const aiPicks = await rankWithAI(
       aiChoices,
-      { todayDate, timezone, currentEnergy, profile, events, history, yesterday, carryStreaks: streaks },
+      { todayDate, timezone, currentEnergy, profile, events, history, yesterday, carryStreaks: streaks, pastDueChores },
       userId,
     )
     if (aiPicks && aiPicks.length >= 1) {
@@ -419,14 +432,15 @@ export async function runAutoplanForUser(
     }
   }
 
-  // Without Claude, due-or-overdue chores (the heuristic can't weigh them
-  // against the day) are always added, on top of the 3–5 target and first.
-  // With Claude, they were options it could take or leave.
-  if (source === 'heuristic' && mandatory.length > 0) {
+  // Past-due chores are always added, first and on top of the picks, so they stay
+  // on Today until they're done. Without Claude, chores due today are added too,
+  // since the heuristic can't weigh them against the day.
+  const forced = source === 'heuristic' ? mandatory : pastDueChores
+  if (forced.length > 0) {
     const alreadyPicked = new Set(pickedIds)
-    const additions = mandatory.map((t) => t.id).filter((id) => !alreadyPicked.has(id))
+    const additions = forced.map((t) => t.id).filter((id) => !alreadyPicked.has(id))
     pickedIds = [...additions, ...pickedIds]
-    for (const t of mandatory) reasons[t.id] ??= mandatoryReason(t, timezone, todayDate)
+    for (const t of forced) reasons[t.id] ??= mandatoryReason(t, timezone, todayDate)
   }
 
   if (opts.dryRun) {

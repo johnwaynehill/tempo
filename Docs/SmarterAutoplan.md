@@ -70,16 +70,18 @@ and calendar describe. Structured output (`output_config.format`) returns
 `{ picks: [{ todo_id, reason }] }`, so no fence-stripping. Effort `medium`, since it's one
 call a day and the reasoning is the point.
 
-**Claude decides on due chores** (changed 2026-12-07, after the first live dry run
-filled half of Today with overdue chores). Due or overdue Chore-project todos are
-ordinary candidates, marked "due today" or "overdue by N days", and the prompt tells
-Claude to take one when the day has room and that a longer delay strengthens its case.
-Only the heuristic fallback (no API key, or the call fails) still adds every due chore
-on top of its picks. The non-AI Today set (`generateTodaySet`) is unchanged.
+**Past-due chores are always on Today; Claude decides on ones due today** (changed
+2026-12-24). A Chore-project todo whose due date has passed goes on Today every morning
+until it's done, first and on top of Claude's picks. The prompt lists them as already on
+Today so their time counts. Taking one off Today rests it for that day only, not the usual 3.
+Chores due today are ordinary candidates that Claude takes when the day has room. (From
+2026-12-07 to 2026-12-24 past-due chores were optional too, after the first live dry run
+filled half of Today with them.) The heuristic fallback (no API key, or the call fails)
+also adds every chore due today. The non-AI Today set (`generateTodaySet`) adds both.
 
 **Why-lines on Today.** Reasons are stored in a new `today_sets.reasons` jsonb column
-(`{ [todoId]: reason }`) and shown under each pick on the web Today page. When the
-heuristic fallback forces chores in, they get a server-written reason ("Chore due
+(`{ [todoId]: reason }`) and shown under each pick on the web Today page. When
+chores are added without Claude picking them, they get a server-written reason ("Chore due
 today", "Chore, 2 days overdue").
 The iOS Today list shows them the same way.
 
