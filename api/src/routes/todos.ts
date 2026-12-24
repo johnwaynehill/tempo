@@ -3,6 +3,7 @@ import { eq, and, gte } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { getNextOccurrence, isRecurrenceRule } from '../lib/recurrence.js'
 import { userTimezone } from '../lib/ai-usage.js'
+import { recordRemoval } from '../lib/today-removals.js'
 
 const TODO_STATUSES = new Set(['inbox', 'today_pinned', 'backlog', 'deferred', 'done'])
 type TodoStatus = 'inbox' | 'today_pinned' | 'backlog' | 'deferred' | 'done'
@@ -76,6 +77,8 @@ router.put('/:id', async (req, res) => {
   const { id, userId, createdAt, firestoreId, reminderPushedAt, ...updates } = req.body
   // A new (or cleared) reminder time is a new reminder: let the push sweep send it again.
   if ('reminderAt' in updates) updates.reminderPushedAt = null
+  // Pinning a todo by hand ends any rest it was on after being taken off Today.
+  if (updates.status === 'today_pinned' && !('dismissedFromToday' in updates)) updates.dismissedFromToday = null
   const [row] = await db
     .update(schema.todos)
     .set(updates)
@@ -83,6 +86,9 @@ router.put('/:id', async (req, res) => {
     .returning()
 
   if (!row) { res.status(404).json({ error: 'Not found' }); return }
+  if (updates.dismissedFromToday instanceof Date) {
+    await recordRemoval(req.userId!, row.id, updates.dismissedFromToday)
+  }
   res.json(row)
 })
 

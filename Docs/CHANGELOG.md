@@ -1,6 +1,9 @@
 # Changelog
 
 ## 2026-12-24
+- **Autoplan remembers what you take off Today.** A todo you take off now rests longer each time: 3 days, then 2 weeks, then 30 days. If it's due today or within 2 days it can be back the next morning, an overdue one rests at most 3 days, and pinning it yourself ends the rest. Claude is told what you turned down, and those picks count as not finished in the history. Past-due chores keep their own rule.
+  - **Migration:** `Docs/migrations/2026-12-24-today-removals.sql` adds `today_removals`. Apply it before deploying the API: without the table, the morning plan fails.
+  - **Verified** against a throwaway local Postgres with a stubbed Claude reply, never prod: the rest lengths, the prompt and history lines, a replayed offline removal counting once, and the migration run twice. **Not verified:** a live Claude call with the new prompt.
 - **Past-due chores always go on Today.** Since 2026-12-07 Claude could leave an overdue chore off the morning plan. Now any chore past its due date is added first, on top of Claude's picks, every morning until it's done, and Claude is told it's there so its time counts. Taking one off Today rests it for that day instead of 3. Chores due today are still Claude's call, and chores never appear before their due date. No migration.
   - **Verified** against a throwaway local Postgres with a stubbed Claude reply, never prod: past-due chores were pinned whether or not Claude answered; upcoming, undated, done and removed-today chores stayed off. **Not verified:** a live Claude call with the new prompt.
 - **Focus mode: Done is centered.** Not now and Skip are now the same width on web and iOS, so Done sits right under the timer. On a 390px-wide screen it was 12px off.

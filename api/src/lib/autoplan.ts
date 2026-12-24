@@ -27,14 +27,14 @@ import {
   validatePicks,
   type AutoplanPick,
 } from './autoplan-context.js'
-import { carryStreaks, loadRecentTodaySets, summarizeHistory, yesterdayPlan } from './autoplan-history.js'
+import { addDays, carryStreaks, HISTORY_DAYS, loadRecentTodaySets, summarizeHistory, yesterdayPlan } from './autoplan-history.js'
+import { loadRemovals, removalsByTodo, restDays } from './today-removals.js'
 
 // --- Tunables ---
 
 const TARGET_COUNT_MIN = 3
 const TARGET_COUNT_MAX = 5
 const CANDIDATE_POOL_SIZE = 25          // top-N heuristic candidates fed to the AI
-const SKIP_REST_DAYS = 3                // taken off Today: left out of the pool this many days
 const ANTHROPIC_MODEL = 'claude-sonnet-5-5'
 // Effort `medium` on a 25-todo pool with a profile can take a while; the cron has no deadline.
 const ANTHROPIC_TIMEOUT_MS = 90_000
@@ -178,7 +178,7 @@ function selectCandidates(
   currentEnergy: EnergyLevel | null | undefined,
   todayDateStr: string,
   timezone: string,
-  opts: { includePinned?: boolean } = {},
+  opts: { includePinned?: boolean; removals: Map<string, string[]> },
 ): CandidateSelection {
   const now = new Date()
 
@@ -186,11 +186,16 @@ function selectCandidates(
     if (t.status === 'done' || t.status === 'inbox') return false
     if (t.status === 'today_pinned' && !opts.includePinned) return false
     if (t.status === 'deferred' && t.deferUntil && t.deferUntil > now) return false
-    // Taken off Today in the last 3 days: let it rest rather than offer it straight back.
-    // A past-due chore only rests for the day, since it belongs on Today until it's done.
-    const restDays = isPastDueChore(t, todayDateStr, timezone) ? 1 : SKIP_REST_DAYS
-    if (t.dismissedFromToday
-      && daysBetween(localDateString(t.dismissedFromToday, timezone), todayDateStr) < restDays) return false
+    // Taken off Today lately: let it rest rather than offer it straight back, longer
+    // each time. A past-due chore only rests for the day, since it belongs on Today
+    // until it's done.
+    if (t.dismissedFromToday) {
+      const daysUntilDue = t.dueDate ? daysBetween(todayDateStr, localDateString(t.dueDate, timezone)) : null
+      const rest = isPastDueChore(t, todayDateStr, timezone)
+        ? 1
+        : restDays(opts.removals.get(t.id)?.length ?? 1, daysUntilDue)
+      if (daysBetween(localDateString(t.dismissedFromToday, timezone), todayDateStr) < rest) return false
+    }
 
     if (isDueDateGatedProject(t.project)) {
       if (!t.dueDate) return false
@@ -234,6 +239,8 @@ interface DayContext {
   history: string[]
   yesterday: string[]
   carryStreaks: Map<string, number>
+  /** Days each todo was taken off Today, oldest first. */
+  removals: Map<string, string[]>
   /** Past-due chores, on Today whatever Claude picks. */
   pastDueChores: TodoRow[]
 }
@@ -383,8 +390,10 @@ export async function runAutoplanForUser(
     .where(eq(schema.todos.userId, userId))
 
   const currentEnergy = (prefs?.currentEnergy ?? null) as EnergyLevel | null
+  const removalRows = await loadRemovals(userId, addDays(todayDate, -HISTORY_DAYS))
+  const removals = removalsByTodo(removalRows)
   // Autoplan replaces Today, so what's pinned now (yesterday's plan) is fair game.
-  const { candidates, mandatory } = selectCandidates(todos, currentEnergy, todayDate, timezone, { includePinned: true })
+  const { candidates, mandatory } = selectCandidates(todos, currentEnergy, todayDate, timezone, { includePinned: true, removals })
   // Past-due chores go on Today regardless, so Claude sees them as already there.
   // It still decides whether a chore due today fits; the heuristic fallback adds those too.
   const pastDueChores = mandatory.filter((t) => isPastDueChore(t, todayDate, timezone))
@@ -398,8 +407,8 @@ export async function runAutoplanForUser(
     loadDayEvents(userId, timezone, todayDate),
     loadRecentTodaySets(userId, todayDate),
   ])
-  const history = summarizeHistory({ todos, sets: pastSets, timezone, todayDate })
-  const yesterday = yesterdayPlan(todos, pastSets, timezone, todayDate)
+  const history = summarizeHistory({ todos, sets: pastSets, removals: removalRows, timezone, todayDate })
+  const yesterday = yesterdayPlan(todos, pastSets, removalRows, timezone, todayDate)
   const streaks = carryStreaks(new Map(todos.map((t) => [t.id, t])), pastSets, timezone, todayDate)
 
   let pickedIds: string[]
@@ -413,7 +422,7 @@ export async function runAutoplanForUser(
   } else {
     const aiPicks = await rankWithAI(
       aiChoices,
-      { todayDate, timezone, currentEnergy, profile, events, history, yesterday, carryStreaks: streaks, pastDueChores },
+      { todayDate, timezone, currentEnergy, profile, events, history, yesterday, carryStreaks: streaks, removals, pastDueChores },
       userId,
     )
     if (aiPicks && aiPicks.length >= 1) {
@@ -542,7 +551,8 @@ export async function generateTodaySet(
 
   const currentEnergy = (prefs?.currentEnergy ?? null) as EnergyLevel | null
   const pinnedCount = todos.filter((t) => t.status === 'today_pinned').length
-  const { candidates, mandatory } = selectCandidates(todos, currentEnergy, todayDate, timezone)
+  const removals = removalsByTodo(await loadRemovals(userId, addDays(todayDate, -HISTORY_DAYS)))
+  const { candidates, mandatory } = selectCandidates(todos, currentEnergy, todayDate, timezone, { removals })
   const discretionary = candidates.filter((t) => !isDueDateGatedProject(t.project))
   const slots = Math.max(0, TARGET_COUNT_MAX - pinnedCount - mandatory.length)
   const todoIds = [...mandatory, ...discretionary.slice(0, slots)].map((t) => t.id)

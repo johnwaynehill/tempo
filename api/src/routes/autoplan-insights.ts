@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
-import { loadRecentTodaySets, summarizeHistory } from '../lib/autoplan-history.js'
+import { addDays, HISTORY_DAYS, loadRecentTodaySets, summarizeHistory } from '../lib/autoplan-history.js'
+import { loadRemovals } from '../lib/today-removals.js'
 import { localDateString } from '../lib/autoplan-context.js'
 
 const router = Router()
@@ -34,11 +35,12 @@ router.get('/', async (req, res) => {
     timezone = validTimezone(prefs?.timezone) ? prefs.timezone : 'UTC'
   }
   const todayDate = localDateString(new Date(), timezone)
-  const [todos, sets] = await Promise.all([
+  const [todos, sets, removals] = await Promise.all([
     db.select().from(schema.todos).where(eq(schema.todos.userId, userId)),
     loadRecentTodaySets(userId, todayDate),
+    loadRemovals(userId, addDays(todayDate, -HISTORY_DAYS)),
   ])
-  const lines = summarizeHistory({ todos, sets, timezone, todayDate }).map((l) => l.replace(/^- /, ''))
+  const lines = summarizeHistory({ todos, sets, removals, timezone, todayDate }).map((l) => l.replace(/^- /, ''))
   res.json({ lines })
 })
 

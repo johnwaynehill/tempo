@@ -168,6 +168,8 @@ Creates are **idempotent on a client-supplied `id`**: posting a todo whose `id` 
 #### `PUT /api/todos/:id`
 Update a todo. Any subset of the create fields. `id`, `userId`, `createdAt`, `firestoreId` in the body are ignored.
 
+Setting `dismissedFromToday` also records the removal in `today_removals` (once per local day), which autoplan uses to rest the todo. Setting `status` to `today_pinned` without `dismissedFromToday` clears it, ending the rest.
+
 #### `POST /api/todos/:id/complete`
 Mark a todo done. Server-side so every client (web, iOS, MCP) completes the same way — in particular the **next occurrence of a recurring todo is created here**, as midnight in the user's `autoplanTimezone`.
 

@@ -12,6 +12,7 @@
 import { and, eq, gte, lt } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { localDateString } from './autoplan-context.js'
+import type { RemovalRow } from './today-removals.js'
 
 type TodoRow = typeof schema.todos.$inferSelect
 export type TodaySetRow = Pick<typeof schema.todaySets.$inferSelect, 'date' | 'todoIds'>
@@ -26,6 +27,8 @@ const MIN_GROUP = 5
 const MIN_TIMED = 5
 /** How far back goal balance looks: one week, so it evens out week to week. */
 export const BALANCE_DAYS = 7
+/** Todos named in the taken-off line, most-removed first. */
+const MAX_REMOVED = 5
 /** Projects listed in follow-through, most-picked first. */
 const MAX_PROJECTS = 6
 
@@ -74,21 +77,33 @@ function median(values: number[]): number {
 const pct = (done: number, total: number) => `${Math.round((done / total) * 100)}%`
 const oneDecimal = (n: number) => (Math.round(n * 10) / 10).toString()
 
-interface PastPick { todo: TodoRow; date: string; done: boolean }
+interface PastPick { todo: TodoRow; date: string; done: boolean; removed: boolean }
 
 /**
  * Every past pick with whether it was finished the same local day. Picks of
  * deleted todos, or of todos already finished before that day, are skipped.
+ * Taking a todo off Today drops it from the day's set, so those are added back
+ * from the removals; otherwise turning a pick down would look like it never was one.
  */
-function pastPicks(todos: Map<string, TodoRow>, sets: TodaySetRow[], timezone: string): PastPick[] {
+function pastPicks(
+  todos: Map<string, TodoRow>,
+  sets: TodaySetRow[],
+  removals: RemovalRow[],
+  timezone: string,
+): PastPick[] {
+  const removedOn = new Map<string, Set<string>>()
+  for (const r of removals) removedOn.set(r.date, (removedOn.get(r.date) ?? new Set()).add(r.todoId))
   const picks: PastPick[] = []
   for (const set of sets) {
-    for (const id of set.todoIds) {
+    const removed = removedOn.get(set.date) ?? new Set<string>()
+    for (const id of new Set([...set.todoIds, ...removed])) {
       const todo = todos.get(id)
       if (!todo) continue
       const doneDate = todo.completedAt ? localDateString(todo.completedAt, timezone) : null
       if (doneDate && doneDate < set.date) continue
-      picks.push({ todo, date: set.date, done: doneDate === set.date })
+      const done = doneDate === set.date
+      // Still in the set means it was put back after being taken off.
+      picks.push({ todo, date: set.date, done, removed: !done && removed.has(id) && !set.todoIds.includes(id) })
     }
   }
   return picks
@@ -151,12 +166,19 @@ export function carryStreaks(
  * Yesterday's Today list, each pick marked done or not, so Claude can carry the
  * plan on rather than start from scratch. Empty when there was no list yesterday.
  */
-export function yesterdayPlan(todos: TodoRow[], sets: TodaySetRow[], timezone: string, todayDate: string): string[] {
+export function yesterdayPlan(
+  todos: TodoRow[],
+  sets: TodaySetRow[],
+  removals: RemovalRow[],
+  timezone: string,
+  todayDate: string,
+): string[] {
   const yesterday = addDays(todayDate, -1)
   const set = sets.find((s) => s.date === yesterday)
   if (!set) return []
   const byId = new Map(todos.map((t) => [t.id, t]))
-  return pastPicks(byId, [set], timezone).map((p) => `- "${p.todo.title}": ${p.done ? 'done' : 'not done'}`)
+  return pastPicks(byId, [set], removals, timezone)
+    .map((p) => `- "${p.todo.title}": ${p.done ? 'done' : p.removed ? 'taken off Today' : 'not done'}`)
 }
 
 /**
@@ -164,7 +186,13 @@ export function yesterdayPlan(todos: TodoRow[], sets: TodaySetRow[], timezone: s
  * todo's `supports`), including goals with open todos that got no picks.
  * Null with fewer than two goals, since there's nothing to balance.
  */
-export function goalBalance(todos: TodoRow[], sets: TodaySetRow[], timezone: string, todayDate: string): string | null {
+export function goalBalance(
+  todos: TodoRow[],
+  sets: TodaySetRow[],
+  removals: RemovalRow[],
+  timezone: string,
+  todayDate: string,
+): string | null {
   const goalOf = (t: TodoRow) => t.supports?.trim() || null
   const goals = new Map<string, { name: string; picked: number; done: number }>()
   const touch = (name: string) => {
@@ -179,7 +207,7 @@ export function goalBalance(todos: TodoRow[], sets: TodaySetRow[], timezone: str
   }
   const since = addDays(todayDate, -BALANCE_DAYS)
   const byId = new Map(todos.map((t) => [t.id, t]))
-  for (const p of pastPicks(byId, sets.filter((s) => s.date >= since), timezone)) {
+  for (const p of pastPicks(byId, sets.filter((s) => s.date >= since), removals, timezone)) {
     const goal = goalOf(p.todo)
     if (!goal) continue
     const g = touch(goal)
@@ -200,15 +228,16 @@ export function goalBalance(todos: TodoRow[], sets: TodaySetRow[], timezone: str
 export function summarizeHistory(input: {
   todos: TodoRow[]
   sets: TodaySetRow[]
+  removals: RemovalRow[]
   timezone: string
   todayDate: string
 }): string[] {
-  const { todos, sets, timezone, todayDate } = input
+  const { todos, sets, removals, timezone, todayDate } = input
   const byId = new Map(todos.map((t) => [t.id, t]))
   const lines: string[] = []
 
   // How much of Today gets done, and what kind of pick gets done.
-  const picks = pastPicks(byId, sets, timezone)
+  const picks = pastPicks(byId, sets, removals, timezone)
   if (picks.length >= MIN_GROUP) {
     const done = picks.filter((p) => p.done).length
     lines.push(`- Over ${sets.length} days with a Today list, ${done} of ${picks.length} picks were finished the same day (${pct(done, picks.length)}), about ${oneDecimal(done / sets.length)} a day.`)
@@ -219,6 +248,22 @@ export function summarizeHistory(input: {
       groupLine('By project', picks, (p) => p.todo.project, { limit: MAX_PROJECTS }),
     ]
     for (const l of groupLines) if (l) lines.push(l)
+  }
+
+  // What they turned down lately, by name: the clearest signal of a poor pick.
+  const removedCounts = new Map<string, number>()
+  for (const p of picks) {
+    if (p.removed && p.date >= addDays(todayDate, -PACE_DAYS)) {
+      removedCounts.set(p.todo.title, (removedCounts.get(p.todo.title) ?? 0) + 1)
+    }
+  }
+  if (removedCounts.size > 0) {
+    const named = [...removedCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, MAX_REMOVED)
+      .map(([title, n]) => (n === 1 ? `"${title}"` : `"${title}" (${n} times)`))
+    const total = [...removedCounts.values()].reduce((sum, n) => sum + n, 0)
+    lines.push(`- Taken off Today without being done, last ${PACE_DAYS} days: ${total}, including ${named.join(', ')}.`)
   }
 
   // Everything finished recently, Today or not: the real pace, and when.
@@ -259,7 +304,7 @@ export function summarizeHistory(input: {
     lines.push(`- Timed todos took ${oneDecimal(ratio)}× their estimate (median of ${timed.length}).`)
   }
 
-  const balance = goalBalance(todos, sets, timezone, todayDate)
+  const balance = goalBalance(todos, sets, removals, timezone, todayDate)
   if (balance) lines.push(balance)
 
   return lines
