@@ -15,7 +15,7 @@ import { localDateString } from './autoplan-context.js'
 import type { RemovalRow } from './today-removals.js'
 
 type TodoRow = typeof schema.todos.$inferSelect
-export type TodaySetRow = Pick<typeof schema.todaySets.$inferSelect, 'date' | 'todoIds'>
+export type TodaySetRow = Pick<typeof schema.todaySets.$inferSelect, 'date' | 'todoIds' | 'goals'>
 
 /** How far back follow-through and estimates look. */
 export const HISTORY_DAYS = 90
@@ -41,7 +41,7 @@ const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0].map((d) => WEEKDAYS[d].slice(0, 3))
 /** Today sets from the `HISTORY_DAYS` days before `todayDate`, oldest first. */
 export async function loadRecentTodaySets(userId: string, todayDate: string): Promise<TodaySetRow[]> {
   return db
-    .select({ date: schema.todaySets.date, todoIds: schema.todaySets.todoIds })
+    .select({ date: schema.todaySets.date, todoIds: schema.todaySets.todoIds, goals: schema.todaySets.goals })
     .from(schema.todaySets)
     .where(and(
       eq(schema.todaySets.userId, userId),
@@ -77,7 +77,7 @@ function median(values: number[]): number {
 const pct = (done: number, total: number) => `${Math.round((done / total) * 100)}%`
 const oneDecimal = (n: number) => (Math.round(n * 10) / 10).toString()
 
-interface PastPick { todo: TodoRow; date: string; done: boolean; removed: boolean }
+interface PastPick { todo: TodoRow; date: string; done: boolean; removed: boolean; goal: string | null }
 
 /**
  * Every past pick with whether it was finished the same local day. Picks of
@@ -103,7 +103,8 @@ function pastPicks(
       if (doneDate && doneDate < set.date) continue
       const done = doneDate === set.date
       // Still in the set means it was put back after being taken off.
-      picks.push({ todo, date: set.date, done, removed: !done && removed.has(id) && !set.todoIds.includes(id) })
+      const goal = set.goals?.[id]?.trim() || todo.supports?.trim() || null
+      picks.push({ todo, date: set.date, done, goal, removed: !done && removed.has(id) && !set.todoIds.includes(id) })
     }
   }
   return picks
@@ -182,9 +183,9 @@ export function yesterdayPlan(
 }
 
 /**
- * How the last week's Today picks spread across the person's goals (each
- * todo's `supports`), including goals with open todos that got no picks.
- * Null with fewer than two goals, since there's nothing to balance.
+ * How the last week's Today picks spread across the person's priorities: the one
+ * Claude matched each pick to, else the todo's `supports` (only the Coda import
+ * sets that). Null when no pick has one.
  */
 export function goalBalance(
   todos: TodoRow[],
@@ -193,7 +194,6 @@ export function goalBalance(
   timezone: string,
   todayDate: string,
 ): string | null {
-  const goalOf = (t: TodoRow) => t.supports?.trim() || null
   const goals = new Map<string, { name: string; picked: number; done: number }>()
   const touch = (name: string) => {
     const key = name.toLowerCase()
@@ -201,24 +201,19 @@ export function goalBalance(
     goals.set(key, g)
     return g
   }
-  for (const t of todos) {
-    const goal = goalOf(t)
-    if (goal && t.status !== 'done') touch(goal)
-  }
   const since = addDays(todayDate, -BALANCE_DAYS)
   const byId = new Map(todos.map((t) => [t.id, t]))
   for (const p of pastPicks(byId, sets.filter((s) => s.date >= since), removals, timezone)) {
-    const goal = goalOf(p.todo)
-    if (!goal) continue
-    const g = touch(goal)
+    if (!p.goal) continue
+    const g = touch(p.goal)
     g.picked++
     if (p.done) g.done++
   }
-  if (goals.size < 2) return null
+  if (goals.size === 0) return null
   const parts = [...goals.values()]
     .sort((a, b) => b.picked - a.picked || a.name.localeCompare(b.name))
-    .map((g) => g.picked === 0 ? `"${g.name}" none` : `"${g.name}" ${g.picked} (${g.done} done)`)
-  return `- Today picks by goal, last ${BALANCE_DAYS} days: ${parts.join(', ')}.`
+    .map((g) => `"${g.name}" ${g.picked} (${g.done} done)`)
+  return `- Today picks by priority, last ${BALANCE_DAYS} days: ${parts.join(', ')}.`
 }
 
 /**

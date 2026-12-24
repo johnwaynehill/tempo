@@ -187,6 +187,9 @@ export const todaySets = pgTable('today_sets', {
   // Autoplan's one-line "why this" per pick, keyed by todo id. Null when the
   // set came from the heuristic or the user. Docs/SmarterAutoplan.md.
   reasons: jsonb('reasons').$type<Record<string, string>>(),
+  // The Planning profile priority each pick serves, as Claude matched it, keyed by
+  // todo id. Feeds the weekly balance. Docs/SmarterAutoplan.md, phase 5.
+  goals: jsonb('goals').$type<Record<string, string>>(),
 }, (table) => [
   primaryKey({ columns: [table.userId, table.date] }),
 ])
@@ -201,6 +204,24 @@ export const todayRemovals = pgTable('today_removals', {
 }, (table) => [
   primaryKey({ columns: [table.userId, table.todoId, table.date] }),
 ])
+
+// The Weekly Review's suggested todos for priorities with nothing open, made once
+// per week (`week` is its Monday). Docs/SmarterAutoplan.md, phase 5.
+export const goalSuggestions = pgTable('goal_suggestions', {
+  userId: text('user_id').notNull(),
+  week: date('week').notNull(),
+  suggestions: jsonb('suggestions').$type<GoalSuggestion[]>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.userId, table.week] }),
+])
+
+export interface GoalSuggestion {
+  goal: string
+  title: string
+  project: string | null
+  estimatedMinutes: number
+}
 
 // --- Weekly Reviews ---
 
