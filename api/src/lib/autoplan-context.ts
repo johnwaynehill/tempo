@@ -7,6 +7,7 @@
 
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
+import { estimateMinutes } from './push.js'
 
 type TodoRow = typeof schema.todos.$inferSelect
 type EventRow = typeof schema.calendarEvents.$inferSelect
@@ -151,6 +152,9 @@ export const MAX_PICKS = 5
 /** On Today this many days running without being done counts as stuck. */
 export const STUCK_STREAK = 3
 
+/** Workdays with this many minutes of chores or fewer still get a non-chore pick. */
+const CHORE_LIGHT_MINUTES = 30
+
 const RULES = `You plan one person's Today in Tempo, a task app built for ADHD. Each morning you choose which of their todos go on Today.
 
 How to choose:
@@ -160,13 +164,16 @@ How to choose:
 - Follow the profile: its schedule, goals, focus times, ADHD notes and anything it says never to put on Today. Where it says nothing, weigh due dates, impact, and starting with a quick win.
 - Make the set doable together: not all large, not all tiny, in the order they'd best be done.
 - Start from yesterday's plan, so today reads as a continuation. Keep yesterday's unfinished picks unless today can't hold them or they're stuck, then add to them. Don't swap in a fresh set for its own sake.
-- Over the week, spread picks across their goals (each todo's supports). A goal with open todos and no picks this week has a case today; one that had most of the week can rest.
+- Keep a spot for something that isn't a chore, so the day isn't all upkeep: always on weekends and days off, and on workdays when chores take ${CHORE_LIGHT_MINUTES} minutes or less. Choose something small that serves one of their priorities. Skip this if no other candidate fits the day.
+- Over the week, spread picks across the priorities in their profile. The history lists this week's picks by priority; one that isn't listed had none and has a case today if a candidate serves it. One that had most of the week can rest.
 - Use their history. It shows what they really finish, on which days, and how long things really take. Where it disagrees with impact scores or estimates, trust the history: scale estimates by their calibration when adding up time, and lean towards the kinds of todos they actually finish on this weekday.
 - A todo on Today ${STUCK_STREAK} or more days running without being done is stuck. Either leave it out for now, or pick it and name a smaller first step in its reason.
 - A todo they took off Today is one they turned down. Bring it back only when something has changed, such as a due date getting close or an open day that suits it, and prefer something else if they've taken it off more than once.
 - Pick between 1 and ${MAX_PICKS} todos, only from the candidate list, by id.
 
-For each pick, write a reason: one sentence under 15 words, to them ("you"), saying why it belongs on today. Plain and warm. State facts, never pressure or guilt. No exclamation marks.`
+For each pick, write a reason: one sentence under 15 words, to them ("you"), saying why it belongs on today. Plain and warm. State facts, never pressure or guilt. No exclamation marks.
+
+For each pick, also name the goal: the priority from their profile it serves, in 1 to 4 words. Reuse the names already in the history where they fit, so the same priority always gets the same name. Leave it empty if none fits or there is no profile.`
 
 const NO_PROFILE = `They haven't written a planning profile yet. Assume a regular weekday leaves an hour or two in the evening and a weekend day leaves more.`
 
@@ -206,7 +213,9 @@ export function buildUserMessage(input: {
     "What their history shows (from Tempo's own records):",
     ...(input.history.length > 0 ? input.history : ['- not enough history yet']),
     '',
-    'Already on Today (past-due chores, always included):',
+    input.pastDueChores.length > 0
+      ? `Already on Today (past-due chores, always included, about ${input.pastDueChores.reduce((sum, t) => sum + estimateMinutes(t), 0)} minutes):`
+      : 'Already on Today (past-due chores, always included):',
     ...(input.pastDueChores.length > 0
       ? input.pastDueChores.map(line)
       : ['- none']),
@@ -228,8 +237,9 @@ export const PICKS_SCHEMA = {
         properties: {
           todo_id: { type: 'string' },
           reason: { type: 'string' },
+          goal: { type: 'string' },
         },
-        required: ['todo_id', 'reason'],
+        required: ['todo_id', 'reason', 'goal'],
         additionalProperties: false,
       },
     },
@@ -241,6 +251,8 @@ export const PICKS_SCHEMA = {
 export interface AutoplanPick {
   id: string
   reason: string
+  /** The profile priority it serves; empty when none fits. */
+  goal: string
 }
 
 /** Keep picks that name a real candidate, once each, at most MAX_PICKS; tidy the reasons. */
@@ -252,9 +264,14 @@ export function validatePicks(raw: unknown, candidateIds: Set<string>): Autoplan
   for (const p of picks) {
     const id = (p as { todo_id?: unknown })?.todo_id
     const reason = (p as { reason?: unknown })?.reason
+    const goal = (p as { goal?: unknown })?.goal
     if (typeof id !== 'string' || !candidateIds.has(id) || seen.has(id)) continue
     seen.add(id)
-    out.push({ id, reason: typeof reason === 'string' ? reason.trim().slice(0, 160) : '' })
+    out.push({
+      id,
+      reason: typeof reason === 'string' ? reason.trim().slice(0, 160) : '',
+      goal: typeof goal === 'string' ? goal.trim().slice(0, 60) : '',
+    })
     if (out.length === MAX_PICKS) break
   }
   return out

@@ -1,4 +1,4 @@
-import type { AiUsageSummary } from '@/types'
+import type { AiUsageSummary, GoalSuggestion } from '@/types'
 import { auth } from '@/lib/firebase'
 import { toISODateString } from '@/lib/dateUtils'
 
@@ -201,6 +201,10 @@ export const api = {
   autoplanInsights: {
     get: () => apiFetch<{ lines: string[] }>(
       `/api/autoplan-insights?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`,
+    ),
+    /** The week's suggested todos for priorities with nothing open (made once, then saved). */
+    suggestions: (week: string) => apiFetch<{ suggestions: GoalSuggestion[] }>(
+      `/api/autoplan-insights/suggestions/${week}`, { method: 'POST' },
     ),
   },
   reviews: {

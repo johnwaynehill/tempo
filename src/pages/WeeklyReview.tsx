@@ -21,6 +21,7 @@ import {
   dayAbbrev,
 } from '@/lib/dateUtils'
 import { MenuButton } from '@/components/ui/MenuButton'
+import { GoalSuggestions } from '@/components/ui/GoalSuggestions'
 
 export function WeeklyReviewPage() {
   const { done } = useTodos()
@@ -266,6 +267,8 @@ export function WeeklyReviewPage() {
           </div>
         </section>
       )}
+
+      {isCurrentWeek && <GoalSuggestions week={weekId} />}
 
       {/* Reflection */}
       <section className="mt-10">

@@ -148,6 +148,24 @@ looked better than it was.
 Migration: `Docs/migrations/2026-12-24-today-removals.sql`, applied before the API deploy.
 It seeds each todo's latest removal, the only one kept until now.
 
+## Phase 5: goals from the Planning profile (built)
+
+Goal balance (phase 3) relied on each todo's `supports`, which no app lets you set; only
+the Coda import fills it in.
+
+- **Claude names the goal.** Each pick comes back with the profile priority it serves,
+  saved in `today_sets.goals`. The balance line counts those (falling back to `supports`),
+  and Claude is told a profile priority missing from it had no picks. Dry runs show it.
+- **A spot for something other than chores.** The prompt keeps one on weekends and days
+  off, and on workdays with 30 minutes of chores or less. It states how many minutes the
+  past-due chores add up to. This is an instruction to Claude, not a rule in code.
+- **Weekly Review: "Priorities with nothing planned".** `POST
+  /api/autoplan-insights/suggestions/:week` asks Claude once a week for one small todo per
+  priority with nothing open, saved in `goal_suggestions`. Adding one puts it in the
+  Backlog, since autoplan doesn't pick from the Inbox. Web only.
+
+Migration: `Docs/migrations/2026-12-25-autoplan-goals.sql`, applied before the API deploy.
+
 ## Open questions
 
 - Should a workday morning ever leave Today empty, if the profile says so?
