@@ -267,8 +267,8 @@ export function FocusModePage() {
               )}
             </div>
 
-            {/* Action buttons */}
-            <div className="flex items-center gap-3">
+            {/* Action buttons: equal-width sides keep Done centered under the timer */}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
               <button
                 onClick={handleDefer}
                 className="px-5 py-3 rounded-xl bg-surface-container text-on-surface-variant text-sm font-medium hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer min-h-[44px]"

@@ -154,8 +154,15 @@ struct FocusModeView: View {
                     .buttonStyle(SecondaryButtonStyle())
                 Button("Done", action: done)
                     .buttonStyle(FocusPrimaryButtonStyle())
-                Button("Skip", action: skip)
-                    .buttonStyle(SecondaryButtonStyle())
+                Button(action: skip) {
+                    // As wide as "Not now", so Done sits centered under the timer.
+                    ZStack {
+                        Text("Not now").hidden()
+                        Text("Skip")
+                    }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityLabel("Skip")
             }
 
             VStack(spacing: Theme.grid * 1.5) {

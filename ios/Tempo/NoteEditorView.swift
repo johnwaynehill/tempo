@@ -33,6 +33,7 @@ struct NoteEditorView: View {
     @State private var deleting = false
     @State private var errorMessage: String?
     @FocusState private var titleFocused: Bool
+    @FocusState private var contentFocused: Bool
 
     private static let editedFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -126,7 +127,19 @@ struct NoteEditorView: View {
                     .font(Theme.font(.body))
                     .foregroundStyle(Theme.onSurface)
                     .scrollContentBackground(.hidden)
-                    .frame(minHeight: 320)
+                    // Grow with the text so only the page scrolls, not the editor inside it.
+                    .scrollDisabled(true)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .focused($contentFocused)
+                    .frame(minHeight: 320, alignment: .top)
+                    // The editor is only as tall as its text; in a short or empty note,
+                    // tapping the space below it starts editing too.
+                    .background {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { contentFocused = true }
+                            .accessibilityHidden(true)
+                    }
                     .onChange(of: content) { _, _ in scheduleContentSave() }
             }
             .padding(.horizontal, Theme.grid * 2)

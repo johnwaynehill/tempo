@@ -133,7 +133,7 @@ export function serializeTodo(t: TodoRow, timezone: string, todayDate: string, c
   return parts.join(' | ')
 }
 
-/** Reason shown on Today for a due or overdue chore, which autoplan adds without asking Claude. */
+/** Reason shown on Today for a chore autoplan adds without asking Claude. */
 export function mandatoryReason(t: TodoRow, timezone: string, todayDate: string): string {
   if (!t.dueDate) return 'Chore due today'
   const days = daysBetween(todayDate, localDateString(t.dueDate, timezone))
@@ -151,8 +151,8 @@ const RULES = `You plan one person's Today in Tempo, a task app built for ADHD. 
 
 How to choose:
 - Fit the day. Use the planning profile and today's calendar to judge how much time and energy they really have. A packed workday may only have room for one small thing; an open weekend day, up to ${MAX_PICKS}. Fewer, well-chosen picks beat a full list they won't touch.
-- Add up estimates against the time they really have.
-- Chore-project todos that are due or overdue need doing soon, but you decide when. Take one when the day has room; leave it for a lighter day when it doesn't. The longer one is overdue, the stronger its case.
+- Add up estimates against the time they really have. Past-due chores already on Today use up some of it, so pick fewer todos when there are several.
+- Chore-project todos due today are options, and you decide. Take one when the day has room; leave it when it doesn't.
 - Follow the profile: its schedule, goals, focus times, ADHD notes and anything it says never to put on Today. Where it says nothing, weigh due dates, impact, and starting with a quick win.
 - Make the set doable together: not all large, not all tiny, in the order they'd best be done.
 - Start from yesterday's plan, so today reads as a continuation. Keep yesterday's unfinished picks unless today can't hold them or they're stuck, then add to them. Don't swap in a fresh set for its own sake.
@@ -180,6 +180,7 @@ export function buildUserMessage(input: {
   history: string[]
   yesterday: string[]
   carryStreaks: Map<string, number>
+  pastDueChores: TodoRow[]
 }): string {
   const { todayDate, timezone } = input
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long' })
@@ -196,6 +197,11 @@ export function buildUserMessage(input: {
     '',
     "What their history shows (from Tempo's own records):",
     ...(input.history.length > 0 ? input.history : ['- not enough history yet']),
+    '',
+    'Already on Today (past-due chores, always included):',
+    ...(input.pastDueChores.length > 0
+      ? input.pastDueChores.map((t) => `- ${serializeTodo(t, timezone, todayDate, input.carryStreaks.get(t.id))}`)
+      : ['- none']),
     '',
     'Candidates:',
     ...input.candidates.map((t) => `- ${serializeTodo(t, timezone, todayDate, input.carryStreaks.get(t.id))}`),
