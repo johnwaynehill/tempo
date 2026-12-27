@@ -51,7 +51,7 @@ export async function sendToUser(userId: string, notification: ApnsNotification)
 }
 
 /** `getEstimate` / `formatMinutes` from the web's src/lib/time.ts, for push copy. */
-function estimateMinutes(t: { estimatedMinutes: number | null; size: string | null }): number {
+export function estimateMinutes(t: { estimatedMinutes: number | null; size: string | null }): number {
   if (t.estimatedMinutes != null) return t.estimatedMinutes
   switch (t.size) {
     case 'small': return 15

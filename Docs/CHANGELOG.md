@@ -1,6 +1,9 @@
 # Changelog
 
 ## 2026-12-24
+- **Autoplan plans around your priorities.** Claude now matches each morning's picks to a priority in your Planning profile and balances the week across them. It also keeps a spot for something other than a chore on weekends and days off, and on workdays when chores take 30 minutes or less. The Weekly Review has a new **Priorities with nothing planned** section that suggests one small todo for each priority with nothing open; Add puts it in your Backlog.
+  - **Migration:** `Docs/migrations/2026-12-25-autoplan-goals.sql` adds `today_sets.goals` and `goal_suggestions`. Apply it before deploying the API: without them, Today and the morning plan fail.
+  - **Verified** against a throwaway local Postgres with stubbed Claude replies, never prod. **Not verified:** live Claude calls, so whether it follows the non-chore rule still needs a dry run.
 - **Autoplan remembers what you take off Today.** A todo you take off now rests longer each time: 3 days, then 2 weeks, then 30 days. If it's due today or within 2 days it can be back the next morning, an overdue one rests at most 3 days, and pinning it yourself ends the rest. Claude is told what you turned down, and those picks count as not finished in the history. Past-due chores keep their own rule.
   - **Migration:** `Docs/migrations/2026-12-24-today-removals.sql` adds `today_removals`. Apply it before deploying the API: without the table, the morning plan fails.
   - **Verified** against a throwaway local Postgres with a stubbed Claude reply, never prod: the rest lengths, the prompt and history lines, a replayed offline removal counting once, and the migration run twice. **Not verified:** a live Claude call with the new prompt.
