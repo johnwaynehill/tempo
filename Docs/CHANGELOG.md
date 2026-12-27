@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-24
+- **MCP: read a todo's description.** New `get_todo` tool returns one todo with its description and created date. Descriptions could be written through the MCP server but never read back.
 - **Autoplan plans around your priorities.** Claude now matches each morning's picks to a priority in your Planning profile and balances the week across them. It also keeps a spot for something other than a chore on weekends and days off, and on workdays when chores take 30 minutes or less. The Weekly Review has a new **Priorities with nothing planned** section that suggests one small todo for each priority with nothing open; Add puts it in your Backlog.
   - **Migration:** `Docs/migrations/2026-12-25-autoplan-goals.sql` adds `today_sets.goals` and `goal_suggestions`. Apply it before deploying the API: without them, Today and the morning plan fail.
   - **Verified** against a throwaway local Postgres with stubbed Claude replies, never prod. **Not verified:** live Claude calls, so whether it follows the non-chore rule still needs a dry run.

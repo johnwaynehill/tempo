@@ -60,6 +60,23 @@ export function createServer(apiKey?: string): McpServer {
     },
   )
 
+  // --- Get Todo ---
+  server.tool(
+    'get_todo',
+    'Read one todo in full, including its description',
+    {
+      id: z.string().describe('Todo ID'),
+    },
+    async ({ id }) => {
+      const todo = await api.todos.get(id)
+      const lines = [formatTodo(todo), `created: ${todo.createdAt.slice(0, 10)}`]
+      lines.push('', todo.description || 'No description.')
+      return {
+        content: [{ type: 'text', text: lines.join('\n') }],
+      }
+    },
+  )
+
   // --- Get Today's Todos ---
   server.tool(
     'get_today',
