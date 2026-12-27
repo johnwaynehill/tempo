@@ -126,6 +126,14 @@ export interface TodaySet {
 
 // --- Weekly Review ---
 
+/** A small first todo for a Planning profile priority with nothing open. */
+export interface GoalSuggestion {
+  goal: string
+  title: string
+  project: string | null
+  estimatedMinutes: number
+}
+
 export interface WeeklyReview {
   id: string           // week Monday ISO date, e.g. "2026-03-23"
   reflection: string   // free-text reflection

@@ -339,7 +339,7 @@ export interface AutoplanResult {
   reasons?: Record<string, string>
   /** Dry runs only: what autoplan saw, for tuning the Planning profile. */
   dryRun?: {
-    picks: { id: string; title: string; reason: string }[]
+    picks: { id: string; title: string; reason: string; goal: string }[]
     profileChars: number
     events: string[]
     history: string[]
@@ -414,6 +414,7 @@ export async function runAutoplanForUser(
   let pickedIds: string[]
   let source: 'ai' | 'heuristic'
   const reasons: Record<string, string> = {}
+  const goals: Record<string, string> = {}
 
   if (candidates.length === 0) {
     // Nothing eligible — clear today and bail.
@@ -427,7 +428,10 @@ export async function runAutoplanForUser(
     )
     if (aiPicks && aiPicks.length >= 1) {
       pickedIds = aiPicks.map((p) => p.id)
-      for (const p of aiPicks) if (p.reason) reasons[p.id] = p.reason
+      for (const p of aiPicks) {
+        if (p.reason) reasons[p.id] = p.reason
+        if (p.goal) goals[p.id] = p.goal
+      }
       source = 'ai'
     } else {
       // Heuristic fallback: take top-N (clamped 3..5) from the scored pool.
@@ -462,7 +466,7 @@ export async function runAutoplanForUser(
       todayDate,
       reasons,
       dryRun: {
-        picks: pickedIds.map((id) => ({ id, title: titles.get(id) ?? '', reason: reasons[id] ?? '' })),
+        picks: pickedIds.map((id) => ({ id, title: titles.get(id) ?? '', reason: reasons[id] ?? '', goal: goals[id] ?? '' })),
         profileChars: profile?.length ?? 0,
         events: events.map((e) => formatEvent(e, timezone)),
         history,
@@ -491,10 +495,10 @@ export async function runAutoplanForUser(
     // Mirror the choice into today_sets (Today view also reads from there).
     await db
       .insert(schema.todaySets)
-      .values({ userId, date: todayDate, todoIds: pickedIds, reasons })
+      .values({ userId, date: todayDate, todoIds: pickedIds, reasons, goals })
       .onConflictDoUpdate({
         target: [schema.todaySets.userId, schema.todaySets.date],
-        set: { todoIds: pickedIds, reasons },
+        set: { todoIds: pickedIds, reasons, goals },
       })
   }
 

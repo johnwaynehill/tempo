@@ -13,6 +13,7 @@ export interface AddTodoInput {
   impact?: number
   energy_level?: EnergyLevel
   size?: TodoSize
+  estimated_minutes?: number
   due_date?: Date
   recurrence?: RecurrenceRule
   note_id?: string
@@ -53,6 +54,7 @@ export function useTodos() {
       impact: input.impact,
       energy_level: input.energy_level,
       size: input.size,
+      estimated_minutes: input.estimated_minutes,
       due_date: input.due_date,
       recurrence: input.recurrence,
       note_id: input.note_id,
