@@ -3,8 +3,13 @@ import { MoodBlob } from './MoodBlob'
 import { moodFromValue, MOOD_LABELS, BLOB_COLORS, type MoodKey } from '@/lib/mood'
 
 interface MoodSliderProps {
+  /** Starting point when the slider keeps its own value */
   initialValue?: number
-  onCommit: (value: number) => void
+  /** Set with onChange when the parent holds the value */
+  value?: number
+  onChange?: (value: number) => void
+  /** Called when the slider is released */
+  onCommit?: (value: number) => void
   /** Compact mode for PlanMyDay */
   compact?: boolean
 }
@@ -14,8 +19,9 @@ interface MoodSliderProps {
  * Continuous mood slider (1-100) with a single animated blob character.
  * The blob cross-fades between moods as the slider moves through thresholds.
  */
-export function MoodSlider({ initialValue = 50, onCommit, compact = false }: MoodSliderProps) {
-  const [value, setValue] = useState(initialValue)
+export function MoodSlider({ initialValue = 50, value: controlledValue, onChange, onCommit, compact = false }: MoodSliderProps) {
+  const [ownValue, setOwnValue] = useState(initialValue)
+  const value = controlledValue ?? ownValue
   const [prevMood, setPrevMood] = useState<MoodKey | null>(null)
   const [transitioning, setTransitioning] = useState(false)
   const currentMood = moodFromValue(value)
@@ -41,11 +47,13 @@ export function MoodSlider({ initialValue = 50, onCommit, compact = false }: Moo
   }, [currentMood])
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    setValue(Number(e.target.value))
-  }, [])
+    const next = Number(e.target.value)
+    setOwnValue(next)
+    onChange?.(next)
+  }, [onChange])
 
   const handleCommit = useCallback(() => {
-    onCommit(value)
+    onCommit?.(value)
   }, [onCommit, value])
 
   const blobSize = compact ? 80 : 120
