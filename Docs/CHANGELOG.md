@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28
+- **Mood: slider and note together.** The web Mood page now shows the note box under the slider, with one **Log mood** button, instead of asking for a note after you let go of the slider. The mood stays adjustable while you write, and the note is still optional. Enter logs; Shift+Enter starts a new line. The slider now starts at your last check-in, and moving it with the keyboard works too. iOS already had both on one sheet. No API change.
+  - **Verified** in Chromium at desktop and phone width with a mocked API, never prod: mood and note were saved together, an empty note was left out, and Plan My Day's mood step still logs. **Not verified:** Safari or a real phone.
+
 ## 2026-12-24
 - **MCP: read a todo's description.** New `get_todo` tool returns one todo with its description and created date. Descriptions could be written through the MCP server but never read back.
 - **Autoplan plans around your priorities.** Claude now matches each morning's picks to a priority in your Planning profile and balances the week across them. It also keeps a spot for something other than a chore on weekends and days off, and on workdays when chores take 30 minutes or less. The Weekly Review has a new **Priorities with nothing planned** section that suggests one small todo for each priority with nothing open; Add puts it in your Backlog.

@@ -21,34 +21,21 @@ function formatTime(date: Date): string {
 export function MoodPage() {
   const { latestMood, history, logMood, deleteMood, logging } = useMood()
   const [note, setNote] = useState('')
-  const [showNote, setShowNote] = useState(false)
-  const [justLogged, setJustLogged] = useState(false)
-  const [lastValue, setLastValue] = useState<number | null>(null)
+  // null until the slider moves, so it sits at the last check-in once that loads
+  const [pickedValue, setPickedValue] = useState<number | null>(null)
+  const [loggedValue, setLoggedValue] = useState<number | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null)
 
-  const handleMoodCommit = useCallback((value: number) => {
-    setLastValue(value)
-    setShowNote(true)
-    setJustLogged(false)
-  }, [])
+  const value = pickedValue ?? latestMood?.value ?? 50
 
   const handleLog = useCallback(() => {
-    if (lastValue === null) return
-    logMood(lastValue, note.trim() || undefined)
-    setJustLogged(true)
-    setShowNote(false)
+    if (logging) return
+    logMood(value, note.trim() || undefined)
+    setLoggedValue(value)
+    setPickedValue(null)
     setNote('')
-    setTimeout(() => setJustLogged(false), 2500)
-  }, [lastValue, note, logMood])
-
-  const handleSkipNote = useCallback(() => {
-    if (lastValue === null) return
-    logMood(lastValue)
-    setJustLogged(true)
-    setShowNote(false)
-    setNote('')
-    setTimeout(() => setJustLogged(false), 2500)
-  }, [lastValue, logMood])
+    setTimeout(() => setLoggedValue(null), 2500)
+  }, [value, note, logging, logMood])
 
   // Group history by day
   const historyByDay = useMemo(() => {
@@ -98,65 +85,47 @@ export function MoodPage() {
         <MenuButton />
       </div>
 
-      {/* Mood slider — the main event */}
+      {/* Check-in — slider and note together */}
       <div className="bg-surface-container-lowest rounded-2xl p-6 md:p-8 mb-6">
-        {!justLogged && !showNote && (
-          <p className="text-sm font-medium text-on-surface mb-4 text-center">
-            How are you feeling?
-          </p>
-        )}
-
-        {/* Slider with animated blob */}
-        {!showNote && !justLogged && (
-          <MoodSlider
-            initialValue={latestMood?.value ?? 50}
-            onCommit={handleMoodCommit}
-          />
-        )}
-
-        {/* Note input + action buttons — after slider commit */}
-        {showNote && !justLogged && (
-          <div className="animate-gentle-appear max-w-sm mx-auto space-y-3">
-            <p className="text-sm font-medium text-on-surface text-center mb-4">
-              {lastValue !== null ? MOOD_LABELS[moodFromValue(lastValue)] : ''} — want to add a note?
+        {loggedValue === null && (
+          <>
+            <p className="text-sm font-medium text-on-surface mb-4 text-center">
+              How are you feeling?
             </p>
-            <input
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleLog()}
-              placeholder="What's going on? (optional)"
-              maxLength={140}
-              autoFocus
-              className="w-full px-4 py-3 text-sm rounded-xl bg-surface-container-low text-on-surface placeholder:text-on-surface-variant/50 outline-none focus:ring-2 focus:ring-primary/20 transition-shadow"
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={handleSkipNote}
-                disabled={logging}
-                className="flex-1 py-3 rounded-xl bg-surface-container text-on-surface-variant text-sm font-medium hover:bg-surface-container-high transition-colors cursor-pointer min-h-[44px]"
-              >
-                Skip
-              </button>
+            <MoodSlider value={value} onChange={setPickedValue} />
+            <div className="max-w-sm mx-auto mt-6 space-y-3">
+              <textarea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    handleLog()
+                  }
+                }}
+                placeholder="What's going on? (optional)"
+                aria-label="Mood note (optional)"
+                maxLength={140}
+                rows={2}
+                className="w-full px-4 py-3 text-sm rounded-xl bg-surface-container-low text-on-surface placeholder:text-on-surface-variant/50 outline-none focus:ring-2 focus:ring-primary/20 transition-shadow resize-none"
+              />
               <button
                 onClick={handleLog}
                 disabled={logging}
-                className="flex-1 py-3 rounded-xl bg-primary text-on-primary text-sm font-medium hover:bg-primary-dim transition-colors cursor-pointer min-h-[44px] disabled:opacity-60"
+                className="w-full py-3 rounded-xl bg-primary text-on-primary text-sm font-medium hover:bg-primary-dim transition-colors cursor-pointer min-h-[44px] disabled:opacity-60"
               >
                 {logging ? 'Logging...' : 'Log mood'}
               </button>
             </div>
-          </div>
+          </>
         )}
 
         {/* Confirmation */}
-        {justLogged && (
+        {loggedValue !== null && (
           <div className="text-center animate-gentle-appear py-8">
-            {lastValue !== null && (
-              <div className="flex justify-center mb-4">
-                <MoodBlob mood={moodFromValue(lastValue)} size={64} />
-              </div>
-            )}
+            <div className="flex justify-center mb-4">
+              <MoodBlob mood={moodFromValue(loggedValue)} size={64} />
+            </div>
             <div className="inline-flex items-center gap-2 text-primary text-sm font-medium">
               <svg className="w-4 h-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                 <path d="M3 8l3.5 3.5L13 4.5" />
@@ -257,10 +226,10 @@ export function MoodPage() {
       )}
 
       {/* Empty state */}
-      {historyByDay.length === 0 && !showNote && !justLogged && (
+      {historyByDay.length === 0 && loggedValue === null && (
         <div className="text-center py-12">
           <p className="text-on-surface-variant text-sm">
-            No mood entries yet. Drag the slider and release to log your first mood.
+            No mood entries yet. Set the slider and log your first mood.
           </p>
         </div>
       )}
