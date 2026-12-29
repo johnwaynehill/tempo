@@ -571,6 +571,16 @@ final class AppModel {
         await enqueue(.updatePreferences(update: update))
     }
 
+    // MARK: Notifications
+
+    /// Asks to send notifications, if iOS hasn't asked yet, then schedules what was waiting on
+    /// the answer. For the moment a reminder is set or a notification setting is turned on.
+    func requestNotificationPermissionIfUndecided() async {
+        guard await reminders.requestPermissionIfUndecided() else { return }
+        reminders.sync(todos: todos)
+        TimerNudge.sync(timer: timer, todo: timer.activeTaskId.flatMap { todo(id: $0) })
+    }
+
     // MARK: Session
 
     /// Drops the cache, the queue, the timer, and the Live Activity.

@@ -11,10 +11,11 @@ import UserNotifications
 /// never arrives twice. The server's
 /// `reminderAt` is left alone on purpose; the web client clears it after firing and
 /// the phone shouldn't fight that.
+///
+/// Syncing never asks for permission; `requestPermissionIfUndecided()` does.
 @MainActor
 final class ReminderScheduler {
     private let center: UNUserNotificationCenter
-    private var authorizationRequested = false
     private var syncTask: Task<Void, Never>?
 
     init(center: UNUserNotificationCenter = .current()) {
@@ -51,7 +52,7 @@ final class ReminderScheduler {
     }
 
     private func reschedule(_ todos: [Todo]) async {
-        guard await ensureAuthorized() else { return }
+        guard await isAuthorized() else { return }
 
         let now = Date()
         let wanted = PushRegistration.shared.isActive ? [] : todos.filter { Self.qualifies($0, now: now) }
@@ -84,22 +85,22 @@ final class ReminderScheduler {
         }
     }
 
-    /// Asks once for alert + sound; afterwards only reports whether we may schedule.
-    private func ensureAuthorized() async -> Bool {
-        let settings = await center.notificationSettings()
-        switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral:
-            return true
-        case .notDetermined:
-            guard !authorizationRequested else { return false }
-            authorizationRequested = true
-            let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
-            if granted { PushRegistration.shared.permissionGranted() }
-            return granted
-        case .denied:
-            return false
-        @unknown default:
-            return false
+    /// Shows iOS's permission prompt if it has never been answered. Only call this right after
+    /// something that needs notifications (a reminder set, the morning plan turned on), never on
+    /// launch: iOS shows the prompt once, and a no can only be undone in the Settings app.
+    /// Returns true when the person just allowed notifications.
+    func requestPermissionIfUndecided() async -> Bool {
+        guard await center.notificationSettings().authorizationStatus == .notDetermined else { return false }
+        let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        if granted { PushRegistration.shared.permissionGranted() }
+        return granted
+    }
+
+    /// Whether we may schedule. Never prompts: this runs on every sync, launch included.
+    private func isAuthorized() async -> Bool {
+        switch await center.notificationSettings().authorizationStatus {
+        case .authorized, .provisional, .ephemeral: true
+        default: false
         }
     }
 }

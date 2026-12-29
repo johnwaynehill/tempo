@@ -30,6 +30,18 @@ Before push, the app scheduled every reminder as a local notification. Now:
 - Reminder text matches the app's local reminders exactly (same four phrasings, same
   pick per todo id).
 
+## When the app asks for permission
+
+iOS shows its permission prompt once, so the app asks when a notification has just become
+useful, never on launch: the first time you set a reminder on a todo, or turn on **Morning
+auto-plan** or **Daily habit reminder** in Settings. Settings → Reminder notifications →
+**Turn on** asks too. `ReminderScheduler.requestPermissionIfUndecided()` is the only place
+that prompts.
+
+Nothing asks if the reminder, auto-plan or habit reminder was set up elsewhere (the web, or
+an earlier install): on a new phone, use **Turn on** in Settings. The timer nudge needs the
+same permission and doesn't ask for it either.
+
 ## Habit reminder
 
 Off by default; turned on (with a time) in Settings on iOS or the web. The same 30 s sweep
