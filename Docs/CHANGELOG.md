@@ -3,7 +3,7 @@
 ## 2026-12-29
 - **iOS: Tempo asks to send notifications when you need them, not on first launch.** The permission prompt used to appear as soon as your todos loaded, before anything explained it. Now it appears the first time you set a reminder on a todo, or turn on **Morning auto-plan** or **Daily habit reminder** in Settings. **Turn on** under Reminder notifications in Settings still asks too. If you already answered the prompt, nothing changes.
   - **New phone:** reminders or auto-plan set up earlier or on the web don't trigger the prompt, so use **Turn on** in Settings there.
-  - **Not verified:** not run in the simulator yet.
+  - **Verified** in the iPhone 17 Pro simulator (iOS 26.5) with a mock API, never prod: no prompt on a fresh install, even with a reminder already waiting, or after a relaunch. Setting a reminder, turning on either setting and **Turn on** each showed it. After Allow, a reminder arrived with Tempo in the background; after Don't Allow, a second reminder saved without asking again. **Not verified:** a real push, or a physical iPhone.
 
 ## 2026-12-28
 - **Mood: slider and note together.** The web Mood page now shows the note box under the slider, with one **Log mood** button, instead of asking for a note after you let go of the slider. The mood stays adjustable while you write, and the note is still optional. Enter logs; Shift+Enter starts a new line. The slider now starts at your last check-in, and moving it with the keyboard works too. iOS already had both on one sheet. No API change.
