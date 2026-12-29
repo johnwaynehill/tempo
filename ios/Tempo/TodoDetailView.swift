@@ -280,7 +280,7 @@ struct TodoDetailView: View {
             if let at = todo.reminderAt {
                 DatePicker(
                     "Reminder",
-                    selection: Binding(get: { at }, set: { save(TodoPatch(reminderAt: .set($0))) }),
+                    selection: Binding(get: { at }, set: { setReminder($0) }),
                     displayedComponents: [.date, .hourAndMinute]
                 )
                 .labelsHidden()
@@ -288,10 +288,10 @@ struct TodoDetailView: View {
             }
             Menu {
                 let now = Date()
-                Button("In 1 hour") { save(TodoPatch(reminderAt: .set(now.addingTimeInterval(3600)))) }
-                Button("In 3 hours") { save(TodoPatch(reminderAt: .set(now.addingTimeInterval(3 * 3600)))) }
-                Button("Tomorrow 9 AM") { save(TodoPatch(reminderAt: .set(DeferDates.tomorrow(calendar: model.calendar)))) }
-                Button("Monday 9 AM") { save(TodoPatch(reminderAt: .set(DeferDates.nextMonday(calendar: model.calendar)))) }
+                Button("In 1 hour") { setReminder(now.addingTimeInterval(3600)) }
+                Button("In 3 hours") { setReminder(now.addingTimeInterval(3 * 3600)) }
+                Button("Tomorrow 9 AM") { setReminder(DeferDates.tomorrow(calendar: model.calendar)) }
+                Button("Monday 9 AM") { setReminder(DeferDates.nextMonday(calendar: model.calendar)) }
                 if todo.reminderAt != nil {
                     Divider()
                     Button("Remove reminder", systemImage: "bell.slash", role: .destructive) {
@@ -587,6 +587,14 @@ struct TodoDetailView: View {
     }
 
     // MARK: Saving
+
+    /// Setting a reminder is when notifications start to matter, so it's when Tempo asks for them.
+    private func setReminder(_ at: Date) {
+        Task {
+            await model.update(todo: id, patch: TodoPatch(reminderAt: .set(at)))
+            await model.requestNotificationPermissionIfUndecided()
+        }
+    }
 
     private func save(_ patch: TodoPatch) {
         Task { await model.update(todo: id, patch: patch) }

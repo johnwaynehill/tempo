@@ -137,7 +137,13 @@ struct SettingsView: View {
 
             Toggle(isOn: Binding(
                 get: { prefs.autoplanEnabled },
-                set: { on in Task { await model.updatePreferences(UserPreferencesUpdate(autoplanEnabled: on)) } }
+                set: { on in
+                    Task {
+                        await model.updatePreferences(UserPreferencesUpdate(autoplanEnabled: on))
+                        // "Your plan is ready" arrives as a notification.
+                        if on { await requestNotifications() }
+                    }
+                }
             )) {
                 SettingTitle(
                     title: "Morning auto-plan",
@@ -234,7 +240,10 @@ struct SettingsView: View {
                 // plan sets; with that off, take the phone's so 8 PM means 8 PM here.
                 let device = TimeZone.current.identifier
                 let zone = on && !prefs.autoplanEnabled && prefs.autoplanTimezone != device ? device : nil
-                Task { await model.updatePreferences(UserPreferencesUpdate(autoplanTimezone: zone, habitReminderEnabled: on)) }
+                Task {
+                    await model.updatePreferences(UserPreferencesUpdate(autoplanTimezone: zone, habitReminderEnabled: on))
+                    if on { await requestNotifications() }
+                }
             }
         )) {
             SettingTitle(
@@ -289,7 +298,7 @@ struct SettingsView: View {
         case .denied:
             "Notifications are off for Tempo, so reminders can't arrive. Turn them on in Settings."
         default:
-            "Allow notifications so a todo's reminder arrives on this phone."
+            "Allow notifications so reminders and the morning plan arrive on this phone."
         }
     }
 
@@ -298,10 +307,8 @@ struct SettingsView: View {
     }
 
     private func requestNotifications() async {
-        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        await model.requestNotificationPermissionIfUndecided()
         await refreshNotificationStatus()
-        // Schedule anything already waiting now that it's allowed.
-        if notificationStatus == .authorized { await model.reload() }
     }
 
     // MARK: Tempo AI

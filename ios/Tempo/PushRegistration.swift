@@ -56,7 +56,7 @@ final class PushRegistration {
         }
     }
 
-    /// Notifications were just allowed (the first-run prompt): ask for a token right away.
+    /// Notifications were just allowed (the in-app prompt): ask for a token right away.
     func permissionGranted() {
         guard let client else { return }
         Task { await refresh(client: client) }
