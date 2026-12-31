@@ -5,11 +5,8 @@ import TempoKit
 /// hashtag-derived project chips, the linked todo, a Markdown editor, and delete with
 /// confirmation.
 ///
-/// Two deliberate scope reductions versus the web, not oversights:
-/// - The web uses a WYSIWYG Markdown editor (Milkdown). SwiftUI has no equivalent, so
-///   this edits the raw Markdown source in a plain `TextEditor`.
-/// - Inline checkbox-to-todo linking (tapping a `- [ ]` in the editor to create/toggle
-///   a todo) depends on that WYSIWYG checkbox rendering, so it isn't ported either.
+/// One deliberate scope reduction versus the web, not an oversight: ticking a checkbox
+/// here only changes the note. The web also creates or completes a linked todo.
 ///
 /// Notes aren't part of `AppModel`/the offline write queue in this phase, so this view
 /// (and `NotesListView`, which owns the list) talk to the client directly and update
@@ -33,7 +30,6 @@ struct NoteEditorView: View {
     @State private var deleting = false
     @State private var errorMessage: String?
     @FocusState private var titleFocused: Bool
-    @FocusState private var contentFocused: Bool
 
     private static let editedFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -123,23 +119,7 @@ struct NoteEditorView: View {
 
                 Divider().overlay(Theme.outlineVariant.opacity(0.3))
 
-                TextEditor(text: $content)
-                    .font(Theme.font(.body))
-                    .foregroundStyle(Theme.onSurface)
-                    .scrollContentBackground(.hidden)
-                    // Grow with the text so only the page scrolls, not the editor inside it.
-                    .scrollDisabled(true)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .focused($contentFocused)
-                    .frame(minHeight: 320, alignment: .top)
-                    // The editor is only as tall as its text; in a short or empty note,
-                    // tapping the space below it starts editing too.
-                    .background {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture { contentFocused = true }
-                            .accessibilityHidden(true)
-                    }
+                MarkdownEditor(text: $content)
                     .onChange(of: content) { _, _ in scheduleContentSave() }
             }
             .padding(.horizontal, Theme.grid * 2)
