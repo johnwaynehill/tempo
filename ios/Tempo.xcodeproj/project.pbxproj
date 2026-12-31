@@ -79,6 +79,7 @@
 		84AB31584EB05B1D5EC9AA9E /* TempoControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C33A1F9FAE0C6C59205915 /* TempoControls.swift */; };
 		86B0D1428924DE661BDE3439 /* MoodModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37A7ECCB4658931900F1D758 /* MoodModel.swift */; };
 		87A27D1994720792096180B8 /* StartFocusIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 553624640109CD08CB2D6D78 /* StartFocusIntent.swift */; };
+		5C1E7A90D24B4F6E8A3D1B72 /* MarkdownEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E47B0C3392A54D1F86B7C05A /* MarkdownEditor.swift */; };
 		8A7CE68460CDB1714981BB44 /* NoteEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0B7C526CFB880EFB454A155 /* NoteEditorView.swift */; };
 		8ACA4B0CD31B7FB8792F6581 /* HabitsWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0940A215613386560E72B577 /* HabitsWidgetData.swift */; };
 		8D6CE1946CAC5F44F4766838 /* AppGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24B7BB8F4F5E8DD3BE17B829 /* AppGroup.swift */; };
@@ -207,6 +208,7 @@
 		AD4143A9116E71B967F64B9E /* DebugShareHook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugShareHook.swift; sourceTree = "<group>"; };
 		AE6263597B3354C508BBC7D4 /* Tempo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Tempo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B0AE8A68801A1598BD39A0FC /* TodoDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoDetailView.swift; sourceTree = "<group>"; };
+		E47B0C3392A54D1F86B7C05A /* MarkdownEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownEditor.swift; sourceTree = "<group>"; };
 		B0B7C526CFB880EFB454A155 /* NoteEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditorView.swift; sourceTree = "<group>"; };
 		B0F094A01188C3ADDDFC6264 /* TempoShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = TempoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B24BA33D57BA2D474DC96172 /* NotesListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesListView.swift; sourceTree = "<group>"; };
@@ -373,6 +375,7 @@
 				37A7ECCB4658931900F1D758 /* MoodModel.swift */,
 				1CB83FB58AC6F86862BD0822 /* MoreView.swift */,
 				1506A07D3767EF53D1632C6C /* NewTodoSheet.swift */,
+				E47B0C3392A54D1F86B7C05A /* MarkdownEditor.swift */,
 				B0B7C526CFB880EFB454A155 /* NoteEditorView.swift */,
 				B24BA33D57BA2D474DC96172 /* NotesListView.swift */,
 				62AC3C4EF8741909180B7B06 /* NowCard.swift */,
@@ -648,6 +651,7 @@
 				86B0D1428924DE661BDE3439 /* MoodModel.swift in Sources */,
 				38F601D296D591B7B295928F /* MoreView.swift in Sources */,
 				76C92CFBEC7BA97BCE0CAC96 /* NewTodoSheet.swift in Sources */,
+				5C1E7A90D24B4F6E8A3D1B72 /* MarkdownEditor.swift in Sources */,
 				8A7CE68460CDB1714981BB44 /* NoteEditorView.swift in Sources */,
 				F71535C80EE34C16D81EA7B8 /* NotesListView.swift in Sources */,
 				409469BBFD1FB2C382857683 /* NowCard.swift in Sources */,

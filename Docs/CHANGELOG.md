@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-31
+- **iOS: notes format as you type.** The note editor showed raw Markdown. Now headings, bold, italic, lists, checkboxes, quotes, code, links and hashtags look the way they read, and the line you're on shows its Markdown so you can edit it, as in Obsidian. Tap a checkbox to tick it. Return continues a list, and Return on an empty item ends it. A bar above the keyboard adds headings, bold, italic, lists, checklists, quotes and links. Notes are still saved as plain Markdown. No API change.
+  - **Not included:** ticking a checkbox on iOS doesn't create or complete a linked todo as it does on the web, and tapping a link doesn't open it.
+  - **Not verified:** the simulator or a physical iPhone. The parsing and editing rules have tests in TempoKit.
+
 ## 2026-12-29
 - **iOS: Tempo asks to send notifications when you need them, not on first launch.** The permission prompt used to appear as soon as your todos loaded, before anything explained it. Now it appears the first time you set a reminder on a todo, or turn on **Morning auto-plan** or **Daily habit reminder** in Settings. **Turn on** under Reminder notifications in Settings still asks too. If you already answered the prompt, nothing changes.
   - **New phone:** reminders or auto-plan set up earlier or on the web don't trigger the prompt, so use **Turn on** in Settings there.

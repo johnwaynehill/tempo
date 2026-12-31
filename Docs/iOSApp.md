@@ -227,9 +227,9 @@ typing, so opening a note/weekly-review/playlist silently wrote it straight
 back to the server. Fixed by comparing the new value against the loaded
 baseline before treating it as a real edit.
 
-Known gaps: no WYSIWYG Markdown editor for Notes (SwiftUI has nothing like
-Milkdown, so it edits raw Markdown source in a `TextEditor`) and no inline
-checkbox-to-todo linking (depends on that WYSIWYG rendering). Google Calendar
+Known gaps: no inline checkbox-to-todo linking in Notes. (Notes also used to edit
+raw Markdown in a `TextEditor`; since 2026-12-31 `MarkdownEditor` formats it as you
+type, with the parsing and editing rules in TempoKit's `Markdown.swift`.) Google Calendar
 connect needed a small server change: `GET /api/google-calendar/connect`
 accepts `?platform=ios`, and the OAuth callback then redirects to the app's
 `tempo://` custom URL scheme instead of the web app's `/settings` route,
