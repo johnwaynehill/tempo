@@ -84,7 +84,7 @@ import Testing
     @Test func escapesAndHashtags() {
         #expect(rendered(#"\*not italic\*"#) == ["escape:*", "escape:*"])
         // The web editor escapes a hashtag at the start of a line.
-        #expect(rendered(#"\#Tempo"#) == ["escape:#", "hashtag:#Tempo"])
+        #expect(rendered("\\#Tempo") == ["escape:#", "hashtag:#Tempo"])
         #expect(rendered("see #Tempo, #[Two Words]") == ["hashtag:#Tempo", "hashtag:#[Two Words]"])
         #expect(rendered("`#no`") == ["code:#no"])
     }
