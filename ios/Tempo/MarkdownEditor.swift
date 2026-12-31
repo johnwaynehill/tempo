@@ -37,7 +37,8 @@ struct MarkdownEditor: UIViewRepresentable {
         let typeSize = context.environment.dynamicTypeSize
         let typeSizeChanged = coordinator.typeSize != typeSize
         coordinator.typeSize = typeSize
-        if view.text != text {
+        // Not `view.text != text`: mid-typing, `text` can be a few letters behind the view.
+        if !coordinator.echoes.isEcho(text) {
             coordinator.load(text)
         } else if typeSizeChanged {
             coordinator.restyleAll()
@@ -56,6 +57,7 @@ extension MarkdownEditor {
     final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var text: Binding<String>
         var typeSize: DynamicTypeSize?
+        var echoes = TextEchoes(loaded: "")
 
         private weak var view: UITextView?
         private let display = MarkdownDisplay()
@@ -84,6 +86,7 @@ extension MarkdownEditor {
         // MARK: Styling
 
         func load(_ newText: String) {
+            echoes = TextEchoes(loaded: newText)
             view?.text = newText
             restyleAll()
         }
@@ -167,6 +170,7 @@ extension MarkdownEditor {
         func textViewDidChange(_ textView: UITextView) {
             guard !isApplyingEdit else { return }
             refresh()
+            echoes.send(textView.text)
             text.wrappedValue = textView.text
             if isEditing { revealCursor(after: .milliseconds(50)) } // once the new height is laid out
         }
@@ -237,18 +241,20 @@ extension MarkdownEditor {
 
         // MARK: Toolbar
 
-        private func makeToolbar() -> UIToolbar {
-            func button(_ title: String, _ symbol: String, _ action: @escaping @MainActor (Coordinator, UITextView) -> Void) -> UIBarButtonItem {
-                let item = UIBarButtonItem(primaryAction: UIAction(image: UIImage(systemName: symbol)) { [weak self] _ in
+        /// A plain row of equal-width buttons rather than a `UIToolbar`, which moves the ones
+        /// that don't fit into a "…" menu.
+        private func makeToolbar() -> UIView {
+            func button(_ title: String, _ symbol: String, _ action: @escaping @MainActor (Coordinator, UITextView) -> Void) -> UIButton {
+                let button = UIButton(type: .system, primaryAction: UIAction(image: UIImage(systemName: symbol)) { [weak self] _ in
                     guard let self, let view = self.view else { return }
                     action(self, view)
                 })
-                item.accessibilityLabel = title
-                item.tintColor = UIColor(Theme.onSurface)
-                return item
+                button.accessibilityLabel = title
+                button.tintColor = UIColor(Theme.onSurface)
+                return button
             }
 
-            let buttons = [
+            let row = UIStackView(arrangedSubviews: [
                 button("Heading", "textformat.size") { $0.apply($0.document.toggle(.heading, selection: $1.selectedRange)) },
                 button("Bold", "bold") { $0.apply($0.document.toggleWrap("**", selection: $1.selectedRange)) },
                 button("Italic", "italic") { $0.apply($0.document.toggleWrap("*", selection: $1.selectedRange)) },
@@ -257,11 +263,20 @@ extension MarkdownEditor {
                 button("Quote", "text.quote") { $0.apply($0.document.toggle(.quote, selection: $1.selectedRange)) },
                 button("Link", "link") { $0.apply($0.document.insertLink(selection: $1.selectedRange)) },
                 button("Hide keyboard", "keyboard.chevron.compact.down") { $1.resignFirstResponder() },
-            ]
-            let toolbar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 390, height: 44))
-            toolbar.items = Array(buttons.map { [$0] }.joined(separator: [UIBarButtonItem.flexibleSpace()]))
-            toolbar.sizeToFit()
-            return toolbar
+            ])
+            row.distribution = .fillEqually
+
+            let bar = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 52))
+            bar.autoresizingMask = .flexibleWidth
+            let glass = UIVisualEffectView(effect: UIGlassEffect())
+            glass.cornerConfiguration = .capsule()
+            glass.frame = bar.bounds.insetBy(dx: Theme.grid, dy: 4)
+            glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            bar.addSubview(glass)
+            row.frame = glass.contentView.bounds.insetBy(dx: Theme.grid, dy: 0)
+            row.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            glass.contentView.addSubview(row)
+            return bar
         }
     }
 }
@@ -397,7 +412,8 @@ private struct MarkdownStyle {
         }
 
         let isHeading = if case .heading = line.block { true } else { false }
-        for span in line.spans {
+        // Bold sets a whole new font, so it goes first and code and italic build on it.
+        for span in line.spans.sorted(by: { $0.kind == .bold && $1.kind != .bold }) {
             let range = absolute(span.range)
             switch span.kind {
             case .bold:
@@ -405,8 +421,7 @@ private struct MarkdownStyle {
                     storage.addAttribute(.font, value: font(Theme.bodyFamily, size: size, weight: .bold), range: range)
                 }
             case .italic:
-                // The bundled Inter has no italic face, so slant it.
-                storage.addAttribute(.obliqueness, value: 0.18, range: range)
+                slant(storage, range)
             case .strikethrough:
                 storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
             case .code:
@@ -433,6 +448,20 @@ private struct MarkdownStyle {
             } else {
                 conceal(storage, absolute(range))
             }
+        }
+    }
+
+    /// The bundled Inter has no italic face, so slant whatever font is there. (TextKit 2
+    /// ignores `.obliqueness`.)
+    private func slant(_ storage: NSTextStorage, _ range: NSRange) {
+        var fonts: [(NSRange, UIFont)] = []
+        storage.enumerateAttribute(.font, in: range) { value, found, _ in
+            if let font = value as? UIFont { fonts.append((found, font)) }
+        }
+        let matrix = CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)
+        for (found, font) in fonts {
+            let slanted = UIFont(descriptor: font.fontDescriptor.withMatrix(matrix), size: font.pointSize)
+            storage.addAttribute(.font, value: slanted, range: found)
         }
     }
 
