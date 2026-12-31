@@ -13,8 +13,8 @@ import Testing
     @Test func skippedValuesAreFine() {
         var echoes = TextEchoes(loaded: "")
         for text in ["a", "ab", "abc"] { echoes.send(text) }
-        #expect(echoes.isEcho("abc"))
-        #expect(echoes.isEcho("abc"))
+        let returned = ["abc", "abc"].map { echoes.isEcho($0) }
+        #expect(returned == [true, true])
     }
 
     @Test func typingAndDeletingTheSameLetter() {
@@ -28,6 +28,7 @@ import Testing
     @Test func textFromElsewhereIsLoaded() {
         var echoes = TextEchoes(loaded: "")
         echoes.send("a")
-        #expect(!echoes.isEcho("Another note"))
+        let isEcho = echoes.isEcho("Another note")
+        #expect(!isEcho)
     }
 }
